@@ -31,7 +31,7 @@ it. The legacy automated path stays available for comparisons and regression che
 `AWAITING_ORDER` is a genuine simulation phase: advancing time, another table, or a
 choice cannot bypass a pending order. Order IDs include night, hour and unique visit ID.
 
-Demand uses the existing hourly quantity and price rules. Roughly a quarter of groups choose exact denominations. Others use just enough gold coins to cover the bill, including exact multiples of five. A bill of nine receives nine or ten. Short change gives −2 satisfaction and +3 rowdiness; excess change is pocketed. Sales reflect cash kept. Start each night with 16 singles, 12 twos and 6 fives (70 gold). The header shows settled value. Coin buttons include incoming tender and exclude staged change. Settlement records both coin mixes. If no exact combination exists, the server can break coins next door without losing the order. Copper, silver and gold are worth 1, 2 and 5; stacks show up to ten layers with exact counts underneath.
+Demand uses the existing hourly quantity and price rules. Roughly a quarter of groups choose exact denominations. Others use just enough gold coins to cover the bill, including exact multiples of five. A bill of nine receives nine or ten. By default, short change gives −2 satisfaction and +3 rowdiness; excess change is pocketed. Sales reflect cash kept. Start each night with 16 singles, 12 twos and 6 fives (70 gold). The header shows settled value. Coin buttons include incoming tender and exclude staged change. Settlement records both coin mixes. If no exact combination exists, the server can break coins next door without losing the order. Each successful trip costs one extra stamina at hour end and immediately adds one rowdiness to every other occupied table assigned to that server. The popup names affected tables. No cash fee. Copper, silver and gold are worth 1, 2 and 5; stacks show up to ten layers with exact counts underneath.
 
 The tray is a reversible preview. Only accepted settlement deducts stock, credits sales,
 updates consumption and satisfaction, resolves the table's event, and writes a receipt.
@@ -93,4 +93,16 @@ Before advancing the hour or while assigning arrivals, look for the orange exhau
 
 Lysa, Mimi and Brakka start with 5, 7 and 9 stamina respectively. Hover a roster or counter portrait to inspect charm, service, stamina, assignments and tips. Select a table for its current event chance.
 
-From 10 to below 15 rowdiness, a staffed table offers Talk them down. Chance in percent is 10 + 10 × charm + 5 × satisfaction (satisfaction capped at ±4, final chance 10–95%). Success removes 4 rowdiness; failure costs 1 satisfaction. At 15 removal takes precedence. No stock is consumed by talking.
+From 10 to below 15 rowdiness, a staffed table offers Talk them down. Chance in percent is 10 + 10 × charm + 5 × satisfaction − 15 for occupation officers only (satisfaction capped at ±4, final chance 10–95%). Success removes 4 rowdiness; failure costs 1 satisfaction. At 15 removal takes precedence. No stock is consumed by talking.
+
+## Guest archetypes
+
+The assignment ticket and selected table tooltip explain each party's trait. Origins and allegiance are independent future decisions. Staff checks no longer use fantasy race modifiers.
+
+| Guests | Order | Trait |
+| --- | --- | --- |
+| Laborers | Cheap ale | A fully supplied free round reduces rowdiness by 4 instead of 3. |
+| Merchants | Cheap wine | Short change costs 3 satisfaction instead of 2. |
+| Veterans | Strong ale | +0.5 rowdiness per service hour above the normal rate. |
+| Nobles | Mead | An incomplete staffed order costs 1 extra satisfaction. |
+| Occupation officers | Good wine | Talk them down takes a 15 percentage point penalty before clamping. |

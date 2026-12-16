@@ -53,7 +53,7 @@ func run() -> void:
 	check(not ui.playback_active and ui.sim.hour == 0, "Timer playback completes without advancing an idle night")
 	ui.playback_delay = 0.35
 	# Real selector signal changes the simulation and both dashboard views.
-	var table = ui.sim._make_table(1, "Table 1", "poor", "human", 1)
+	var table = ui.sim._make_table(1, "Table 1", "laborer", 1)
 	table["active_wench"] = "Brakka"
 	ui.sim.tables.append(table)
 	ui.sim._sync_assignments()
@@ -69,7 +69,7 @@ func run() -> void:
 	check(ui.table_labels[0].text.contains("Guests: 1") and ui.overview_label.text.contains("Occupied: 1/6"), "Table and overview occupancy update")
 	check(ui.sim.wenches[2]["assigned_tables"] == [1], "Dashboard and staff assignments agree")
 	# Reproduce the recovered Table 2 indicator/assignment report.
-	var second = ui.sim._make_table(2, "Table 2", "poor", "human", 1)
+	var second = ui.sim._make_table(2, "Table 2", "laborer", 1)
 	second["is_unserved"] = true
 	ui.sim.tables.append(second)
 	ui.sim.pending_table_assignments = [second]
@@ -94,7 +94,7 @@ func run() -> void:
 	ui._start_new_night()
 	flush_playback(ui)
 	check(not ui.hud.wench_selector.visible and ui.sim.pending_client_queue.is_empty(), "Restart clears pending portraits and client queue")
-	table = ui.sim._make_table(1, "Table 1", "poor", "human", 1)
+	table = ui.sim._make_table(1, "Table 1", "laborer", 1)
 	table["active_wench"] = "Brakka"
 	ui.sim.tables.append(table)
 	# Force a real crisis through table processing, then restart at the choice.

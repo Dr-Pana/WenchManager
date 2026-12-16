@@ -9,7 +9,7 @@ func capture() -> void:
 	await process_frame
 	ui.sim.start_new_night(12)
 	for slot in range(1, 5):
-		var table: Dictionary = ui.sim._make_table(slot, "Table %d" % slot, "poor" if slot != 3 else "merchant", "human", slot + 1)
+		var table: Dictionary = ui.sim._make_table(slot, "Table %d" % slot, "laborer" if slot != 3 else "merchant", slot + 1)
 		table["active_wench"] = ["Lysa", "Brakka", "Mimi"][(slot - 1) % 3]
 		table["is_unserved"] = false
 		table["satisfaction"] = slot

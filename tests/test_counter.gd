@@ -15,7 +15,7 @@ func fixture(amount: int = 90) -> Simulation:
 	var sim := Simulation.new()
 	sim.counter_service_enabled = true
 	sim.start_new_night(12)
-	var table: Dictionary = sim._make_table(1, "Table 1", "poor", "human", 3)
+	var table: Dictionary = sim._make_table(1, "Table 1", "laborer", 3)
 	table["active_wench"] = "Brakka"
 	table["is_unserved"] = false
 	sim.tables.append(table)
@@ -65,10 +65,35 @@ func run() -> void:
 	check(short.gold == 5 and short.receipts[0].change == 0, "Short change retained")
 	check(extra.gold == 2 and extra.receipts[0].change == 3, "Patrons pocket excess")
 	check(short.tables[0].rowdiness > extra.tables[0].rowdiness and short.tables[0].satisfaction < extra.tables[0].satisfaction, "Short change angers patrons")
+	var merchant := fixture()
+	merchant.tables[0].archetype = "merchant"
+	merchant.submit_counter_order(merchant.pending_order.id, {"cheap ale":3}, [])
+	check(merchant.tables[0].satisfaction == short.tables[0].satisfaction - 1, "Merchants notice short change")
+	var guests := fixture()
+	var officer: Dictionary = guests._make_table(2,"Table 2","occupation officer",1)
+	officer.active_wench = "Brakka"
+	check(guests.calm_percent(officer) == 25, "Officers resist persuasion")
+	var noble: Dictionary = guests._make_table(3,"Table 3","noble",1)
+	guests._update_table_rowdiness_for_table(noble,1)
+	check(noble.satisfaction == GameConfig.OUT_OF_STOCK_SATISFACTION_PENALTY - 1, "Nobles dislike partial orders")
+	var veteran: Dictionary = guests._make_table(4,"Table 4","veteran",1)
+	var worker: Dictionary = guests._make_table(5,"Table 5","laborer",1)
+	for party in [veteran, worker]: guests._update_table_rowdiness_for_table(party,0)
+	check(is_equal_approx(veteran.rowdiness - worker.rowdiness,0.5), "Veterans grow louder")
 	var stuck := fixture()
+	officer.active_wench = stuck.pending_order.server
+	noble.active_wench = "Mimi"
+	noble.rowdiness = 0.0
+	stuck.tables.append_array([officer,noble])
+	var runner: Dictionary = stuck._wench_for_table(stuck.tables[0])
+	var starting: int = runner.stamina
 	stuck.till = {1:0,2:0,5:1}
 	check(stuck.exchange_next_door(o.id) and stuck.can_make_change() and stuck.till[1]==5, "Neighbor breaks a five")
 	check(not stuck.exchange_next_door(o.id), "Exchange cannot repeat")
+	check(officer.rowdiness == 1 and officer.event_chance > 0 and noble.rowdiness == 0 and stuck.tables[0].rowdiness == 0, "Only the runner's other tables wait")
+	check(runner.stamina == starting, "Errand does not interrupt service")
+	stuck._update_staff_after_hour()
+	check(runner.stamina == starting - 2, "One table plus one errand charged once")
 	var exact := fixture()
 	for n in 20:
 		exact.hour = n
@@ -103,6 +128,7 @@ func run() -> void:
 		table["rowdiness"] = 11.0
 		sim.pending_choices = [sim._choice("free_round", "Free round", table)]
 		var result := sim.apply_choice(sim.pending_choices[0]["id"])
+		check(table.rowdiness == (7.0 if amount == 3 else 9.0 if amount == 2 else 10.0), "Laborers reward only a full free round")
 		var expected: int = {0: -1, 2: 0, 3: 2}[amount]
 		check(table["satisfaction"] == expected and str(result["log_lines"].back()).contains("Delivered"), "Free round reports actual effects including exact-stock fulfillment")
 	# Ten full nights exercise arrival, assignment, orders, decisions, departures, recovery and closing.
@@ -176,7 +202,7 @@ func run() -> void:
 	ui.floor_view._process(2)
 	check(not ui.ticket.text.contains("Return 7"), "Ticket conceals answer")
 	ui._start_night()
-	var t: Dictionary = ui.sim._make_table(2, "Table 2", "poor", "human", 2)
+	var t: Dictionary = ui.sim._make_table(2, "Table 2", "laborer", 2)
 	ui.sim.tables.append(t)
 	ui._refresh()
 	ui.sim.tables.clear()
@@ -184,7 +210,7 @@ func run() -> void:
 	check(ui.floor_view.departures_pending(), "Door waits for outgoing guests")
 	ui.floor_view._process(2)
 	check(not ui.floor_view.departures_pending(), "Admissions resume after exit")
-	var incoming: Dictionary = ui.sim._make_table(2, "Table 2", "poor", "human", 3)
+	var incoming: Dictionary = ui.sim._make_table(2, "Table 2", "laborer", 3)
 	ui.sim.tables.append(incoming)
 	ui.sim.pending_table_assignments = [incoming]
 	ui.sim.phase = Simulation.Phase.AWAITING_ASSIGNMENT
