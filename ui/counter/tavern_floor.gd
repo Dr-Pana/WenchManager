@@ -160,8 +160,8 @@ func walk(server: String, slot: int, kind: String) -> void:
 
 func finish_walk() -> void:
 	if trip.is_empty(): return
-	waiting = courier if trip == "collect" else ""
-	actors[courier].pos = bar() if trip == "collect" else post(destination)
+	waiting = courier if trip in ["collect","neighbor"] else ""
+	actors[courier].pos = bar() if trip in ["collect","neighbor"] else post(destination)
 	trip = ""
 	arrived.emit()
 
@@ -189,7 +189,9 @@ func _process(delta: float) -> void:
 			var u := clampf(travel / duration, 0, 1)
 			var desk := post(destination)
 			var lane := Vector2(desk.x, bar().y)
-			if trip == "collect":
+			if trip == "neighbor":
+				target = bar().lerp(Vector2(12,bar().y), 1.0-absf(2*u-1))
+			elif trip == "collect":
 				target = waypoint.lerp(desk, u / .35) if u < .35 else desk.lerp(lane, (u-.35)/.1) if u < .45 else lane.lerp(bar(), (u-.45)/.55)
 			else:
 				target = bar().lerp(lane,u/.82) if u < .82 else lane.lerp(desk,(u-.82)/.18)
@@ -229,6 +231,6 @@ func draw_staff() -> void:
 		if id == courier and trip != "":
 			if trip == "collect" and travel >= duration*.35: cargo = "ticket"
 			if trip == "deliver": cargo = "tray"
-			if trip == "refund": cargo = "refund"
+			if trip in ["refund","neighbor"]: cargo = "refund"
 		Folk.paint(self,p,a.look,elapsed+a.index,a.get("moving",false),a.get("face",1),cargo)
 		word(p + Vector2(-16, -48), "Zzz" if a.rest else id, a.look.coat.lightened(.45), 12)
