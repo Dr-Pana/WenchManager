@@ -111,28 +111,6 @@ const DEFAULT_EVENT_WEIGHTS := [
 	{"id": "rowdy_noise", "weight": 3},
 ]
 
-# Group-specific event weights
-const GROUP_EVENT_WEIGHTS := {
-	"Dwarven miners": [
-		{"id": "request_refill", "weight": 5},
-		{"id": "flirt_minor", "weight": 2},
-		{"id": "spill_drink", "weight": 3},
-		{"id": "rowdy_noise", "weight": 5},
-	],
-	"Noble couple": [
-		{"id": "request_refill", "weight": 4},
-		{"id": "flirt_minor", "weight": 6},
-		{"id": "spill_drink", "weight": 1},
-		{"id": "rowdy_noise", "weight": 1},
-	],
-	"Mercenary band": [
-		{"id": "request_refill", "weight": 4},
-		{"id": "flirt_minor", "weight": 3},
-		{"id": "spill_drink", "weight": 2},
-		{"id": "rowdy_noise", "weight": 3},
-	],
-}
-
 # Event difficulty values
 const EVENT_DIFFICULTY_REQUEST_REFILL := 2
 const EVENT_DIFFICULTY_FLIRT_MINOR := 3
@@ -152,13 +130,13 @@ const LIQUOR_PRICES := {
 	"good wine": 10,
 }
 
-# Social status to liquor preference mapping
-const SOCIAL_STATUS_LIQUOR := {
-	"poor": "cheap ale",
+# Archetype to liquor preference mapping
+const ARCHETYPE_LIQUOR := {
+	"laborer": "cheap ale",
 	"merchant": "cheap wine",
 	"noble": "mead",
-	"adventurer": "strong ale",
-	"priestly": "good wine",
+	"veteran": "strong ale",
+	"occupation officer": "good wine",
 }
 
 # Starting stock (in pints)
@@ -167,92 +145,45 @@ const STARTING_STOCK := {
 	"cheap_wine": 50,
 	"strong_ale": 40,
 	"mead": 15,           # Noble preference, less common
-	"good_wine": 12,      # Priestly preference, rarest
+	"good_wine": 12,      # Officer preference, rarest
 }
 
 
 # ============================================================================
-# SOCIAL STATUS & CONSUMPTION
+# ARCHETYPE & CONSUMPTION
 # ============================================================================
 
-# Base drain rates by social status (pints per person per hour)
-const SOCIAL_STATUS_BASE_DRAIN := {
-	"poor": 0.8,
+# Base drain rates by archetype (pints per person per hour)
+const ARCHETYPE_BASE_DRAIN := {
+	"laborer": 0.8,
 	"merchant": 1.0,
 	"noble": 1.5,
-	"adventurer": 1.3,
-	"priestly": 0.9,
+	"veteran": 1.3,
+	"occupation officer": 0.9,
 }
 
 # Group size modifier for resource drain (applied when group_size > 2)
 const GROUP_SIZE_DRAIN_MODIFIER := 0.3  # size_modifier = 1.0 + (group_size - 2) * GROUP_SIZE_DRAIN_MODIFIER
 
-# Social status weights for randomization
-const SOCIAL_STATUS_WEIGHTS := {
-	"poor": 3,
+# Archetype weights for randomization
+const ARCHETYPE_WEIGHTS := {
+	"laborer": 3,
 	"merchant": 4,
 	"noble": 2,
-	"adventurer": 3,
-	"priestly": 1,
+	"veteran": 3,
+	"occupation officer": 1,
 }
 
 
 # ============================================================================
-# RACE COMPATIBILITY & ROWDINESS
-# ============================================================================
-
-# Race compatibility modifiers: [wench_race][client_race] = modifier
-const RACE_COMPATIBILITY := {
-	"human": {
-		"dwarf": 1,
-		"human": 0,
-		"elf": 0,
-		"orc": -1,
-		"tiefling": 0,
-	},
-	"elf": {
-		"dwarf": 0,
-		"human": 0,
-		"elf": 2,
-		"orc": -2,
-		"tiefling": 0,
-	},
-	"tiefling": {
-		"dwarf": 0,
-		"human": -1,
-		"elf": 0,
-		"orc": 0,
-		"tiefling": 1,
-	},
-	"dwarf": {
-		"dwarf": 1,
-		"human": 0,
-		"elf": -1,
-		"orc": 0,
-		"tiefling": 0,
-	},
-	"orc": {
-		"dwarf": 0,
-		"human": 0,
-		"elf": -2,
-		"orc": 1,
-		"tiefling": 0,
-	},
+# Party behavior, independent of future origins or allegiances
+const PARTY_TRAITS := {
+	"laborer": "Full free round: −1 extra rowdiness",
+	"merchant": "Short change: −1 extra satisfaction",
+	"noble": "Incomplete order: −1 extra satisfaction",
+	"veteran": "Boisterous: +0.5 extra rowdiness/hour",
+	"occupation officer": "Talk them down: −15 percentage points",
 }
-
-# Race rowdiness modifiers (per hour increase rate)
-const RACE_ROWDINESS_MODIFIER := {
-	"orc": 0.4,      # Highest
-	"dwarf": 0.3,    # Second highest
-	"tiefling": 0.2,
-	"human": 0.15,
-	"elf": 0.1,      # Most calm
-}
-
-# Available races and social statuses for randomization
-const AVAILABLE_RACES := ["human", "dwarf", "elf", "orc", "tiefling"]
-const AVAILABLE_SOCIAL_STATUSES := ["poor", "merchant", "noble", "adventurer", "priestly"]
-
 
 # ============================================================================
 # GROUP GENERATION

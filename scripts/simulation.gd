@@ -29,6 +29,7 @@ var pending_client_queue: Array = []
 var pending_table_assignments: Array = []
 var next_visit_id: int = 1
 var visit_history: Array = []
+var errand_costs: Dictionary = {}
 var hour_workloads: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var narration_rng := RandomNumberGenerator.new()
@@ -58,6 +59,7 @@ func start_new_night(seed_value: int = -1) -> Dictionary:
 	current_table_index = -1
 	visit_history.clear()
 	hour_workloads.clear()
+	errand_costs.clear()
 	next_visit_id = 1
 	_load_phrasebook()
 	_init_stock()
@@ -86,7 +88,7 @@ func process_next_client_entry() -> Dictionary:
 		var slot = _first_empty_slot()
 		if slot < 0 or rng.randf() >= GameConfig.CLIENT_ENTRY_CHANCE:
 			continue
-		var table = _make_table(slot, "Table %d" % slot, client["social_status"], client["race"], client["group_size"])
+		var table = _make_table(slot, "Table %d" % slot, client["archetype"], client["group_size"])
 		table["is_unserved"] = true
 		tables.append(table)
 		var available = false
@@ -126,6 +128,7 @@ func _begin_table_processing() -> Dictionary:
 	phase = Phase.PROCESSING
 	_refresh_coverage()
 	hour_workloads.clear()
+	errand_costs.clear()
 	for w in wenches:
 		hour_workloads[w["name"]] = w["assigned_tables"].size()
 	current_hour_tables = tables.duplicate()
@@ -187,7 +190,8 @@ func _resolve_table_service(table: Dictionary, supplied: int = -1, difference: i
 func calm_percent(table: Dictionary) -> int:
 	var w = _wench_for_table(table)
 	if table.is_unserved or w == null or w.current_state != "serving": return 0
-	return clampi(10 + 10 * w.charm + 5 * clampi(table.satisfaction, -4, 4), 10, 95)
+	var resistance := 15 if table.archetype == "occupation officer" else 0
+	return clampi(10 - resistance + 10 * w.charm + 5 * clampi(table.satisfaction, -4, 4), 10, 95)
 
 func apply_choice(choice_id: String) -> Dictionary:
 	if phase != Phase.AWAITING_CHOICE:
@@ -221,8 +225,8 @@ func apply_choice(choice_id: String) -> Dictionary:
 		"free_round":
 			# Calculate one hour's consumption (same formula as _consume_liquor_for_table)
 			var group_size = table.get("group_size", 1)
-			var social_status = table.get("social_status", "poor")
-			var base_rate = GameConfig.SOCIAL_STATUS_BASE_DRAIN.get(social_status, 1.0)
+			var archetype = table.get("archetype", "laborer")
+			var base_rate = GameConfig.ARCHETYPE_BASE_DRAIN.get(archetype, 1.0)
 			var pints_per_hour = int(ceil(group_size * base_rate))  # At least 1 pint per hour for the group
 			var liquor_pref = table.get("liquor_preference", "cheap ale")
 			var key := _liquor_key_from_preference(liquor_pref)
@@ -250,7 +254,8 @@ func apply_choice(choice_id: String) -> Dictionary:
 				table["satisfaction"] += GameConfig.COMPLETELY_OUT_OF_STOCK_SATISFACTION_PENALTY
 				table["rowdiness"] += GameConfig.COMPLETELY_OUT_OF_STOCK_ROWDINESS_PENALTY
 
-			# Apply free round effects
+			if table.archetype == "laborer" and actual_consumption == pints_per_hour:
+				table.rowdiness -= 1.0
 			table["satisfaction"] += GameConfig.FREE_ROUND_SATISFACTION_BONUS
 			table["rowdiness"] += GameConfig.FREE_ROUND_ROWDINESS_REDUCTION
 			table["rowdiness"] = max(table["rowdiness"], 0.0)
@@ -352,8 +357,8 @@ func _generate_phrasebook_update_for_table(table: Dictionary) -> Dictionary:
 	}
 
 
-func _get_liquor_for_status(social_status: String) -> String:
-	return GameConfig.SOCIAL_STATUS_LIQUOR.get(social_status.to_lower(), "cheap ale")
+func _get_liquor_for_archetype(archetype: String) -> String:
+	return GameConfig.ARCHETYPE_LIQUOR.get(archetype.to_lower(), "cheap ale")
 
 
 func _liquor_key_from_preference(pref: String) -> String:
@@ -383,27 +388,6 @@ func _format_time(completed_hours: int) -> String:
 	return "%d%s" % [hour_12, "am" if hour_24 < 12 else "pm"]
 
 
-func _get_race_compatibility_modifier(wench_race: String, client_race: String) -> int:
-	var wench_race_lower = wench_race.to_lower()
-	var client_race_lower = client_race.to_lower()
-
-	if GameConfig.RACE_COMPATIBILITY.has(wench_race_lower):
-		var client_map = GameConfig.RACE_COMPATIBILITY[wench_race_lower]
-		return client_map.get(client_race_lower, 0)
-	return 0
-
-
-func _get_size_description(group_size: int) -> String:
-	if group_size == GameConfig.GROUP_SIZE_SINGLE:
-		return "single"
-	elif group_size == GameConfig.GROUP_SIZE_SMALL:
-		return "small"
-	elif group_size <= GameConfig.GROUP_SIZE_MEDIUM:
-		return "medium"
-	else:
-		return "large"
-
-
 func _get_rowdiness_description(rowdiness: int) -> String:
 	if rowdiness <= GameConfig.ROWDINESS_CALM:
 		return "calm"
@@ -415,14 +399,9 @@ func _get_rowdiness_description(rowdiness: int) -> String:
 		return "very rowdy"
 
 
-func _random_social_status() -> String:
+func _random_archetype() -> String:
 	# Weighted random selection
-	return _weighted_random(GameConfig.SOCIAL_STATUS_WEIGHTS)
-
-
-func _random_race() -> String:
-	# Equal chance for each race
-	return GameConfig.AVAILABLE_RACES[rng.randi() % GameConfig.AVAILABLE_RACES.size()]
+	return _weighted_random(GameConfig.ARCHETYPE_WEIGHTS)
 
 
 func _random_group_size() -> int:
@@ -461,15 +440,7 @@ func _update_table_event_chance(table: Dictionary) -> void:
 		# Update description to reflect current rowdiness
 		var rowdiness_int = int(table["rowdiness"])
 		var rowdiness_desc = _get_rowdiness_description(rowdiness_int)
-		var size_desc = _get_size_description(table.get("group_size", 1))
-		var social_status = table.get("social_status", "unknown")
-		var race = table.get("race", "unknown")
-		table["description"] = "A %s group of %s %s %s" % [
-			size_desc,
-			rowdiness_desc,
-			social_status,
-			race + "s"
-		]
+		table["description"] = "%s · %s" % [table.group, rowdiness_desc]
 
 
 # --- INTERNAL SYSTEMS ----------------------------------------------------
@@ -510,7 +481,7 @@ func _update_staff_after_hour() -> Array:
 		if count == 0:
 			w["stamina"] = min(w["max_stamina"], w["stamina"] + GameConfig.IDLE_STAMINA_RECOVERY)
 			continue
-		var drain := workload_drain(count)
+		var drain := workload_drain(count) + int(errand_costs.get(w.name, 0))
 		w["stamina"] = max(0, w["stamina"] - drain)
 		if w["stamina"] == 0:
 			w["current_state"] = "exhausted"
@@ -521,26 +492,24 @@ func _update_staff_after_hour() -> Array:
 
 func _update_table_rowdiness_for_table(table: Dictionary, supplied: int = -1, difference: int = 0) -> void:
 	# Update rowdiness for a single table based on:
-	# 1. Race modifier (orcs rowdiest, then dwarves, etc.)
+	# 1. Party temperament
 	# 2. Drunkenness (consumption over time)
 	# 3. Group size (0.3 per person as rate modifier)
 	if not table.has("rowdiness"):
 		return
 
-	var race = table.get("race", "human")
 	var group_size = table.get("group_size", 1)
 	var consumption = table.get("consumption", 0)  # Track how much they've consumed (in pints)
 
-	# Race modifier (orcs = 0.4, dwarves = 0.3, etc.)
-	var race_modifier = GameConfig.RACE_ROWDINESS_MODIFIER.get(race, 0.15)
+	var temperament := 0.7 if table.archetype == "veteran" else 0.2
 
 	# Group size modifier per person per hour
 	var group_size_modifier = group_size * GameConfig.GROUP_SIZE_ROWDINESS_MODIFIER
 
-	# Consumption: pints per person per hour, modified by social status
+	# Consumption: pints per person per hour, modified by archetype
 	# Formula: pints_per_hour = ceil(group_size * base_rate)
-	var social_status = table.get("social_status", "poor")
-	var base_rate = GameConfig.SOCIAL_STATUS_BASE_DRAIN.get(social_status, 1.0)
+	var archetype = table.get("archetype", "laborer")
+	var base_rate = GameConfig.ARCHETYPE_BASE_DRAIN.get(archetype, 1.0)
 	var pints_per_hour = int(ceil(group_size * base_rate))  # At least 1 pint per hour for the group
 	var liquor_pref = table.get("liquor_preference", "cheap ale")
 	var key := _liquor_key_from_preference(liquor_pref)
@@ -578,6 +547,9 @@ func _update_table_rowdiness_for_table(table: Dictionary, supplied: int = -1, di
 	if not table.get("is_unserved", false) and actual_consumption == pints_per_hour:
 		table["satisfaction"] += GameConfig.ROUTINE_SERVICE_SATISFACTION
 
+	if table.archetype == "noble" and not table.is_unserved and actual_consumption < pints_per_hour:
+		table.satisfaction -= 1
+
 	if actual_consumption == 0 and difference != 0:
 		gold += difference
 		gold_changed.emit(gold)
@@ -587,7 +559,7 @@ func _update_table_rowdiness_for_table(table: Dictionary, supplied: int = -1, di
 	var drunkenness_modifier = consumption * GameConfig.DRUNKENNESS_ROWDINESS_MODIFIER
 
 	# Total rowdiness increase per hour
-	var rowdiness_increase = race_modifier + group_size_modifier + drunkenness_modifier
+	var rowdiness_increase = temperament + group_size_modifier + drunkenness_modifier
 
 	# Apply increase
 	table["rowdiness"] += rowdiness_increase
@@ -606,7 +578,7 @@ func _roll_event_for_table(table: Dictionary) -> String:
 	if rng.randf() > event_chance:
 		return ""  # No event this tick
 
-	var weights = _event_table_for_group(table.get("group", ""))
+	var weights = GameConfig.DEFAULT_EVENT_WEIGHTS
 
 	var total = 0
 	for evt in weights:
@@ -656,10 +628,7 @@ func _event_check(w: Dictionary, table: Dictionary, difficulty: int, success_msg
 	if active_table_count > 1:
 		overwork_difficulty = (active_table_count - 1) * GameConfig.OVERWORK_DIFFICULTY_PER_TABLE
 
-	# Apply race compatibility modifier
-	var race_modifier = _get_race_compatibility_modifier(w.get("race", "human"), table.get("race", "human"))
-
-	var roll = w[stat] + rng.randi() % 5 - fatigue_penalty + race_modifier
+	var roll = w[stat] + rng.randi() % 5 - fatigue_penalty
 	var adjusted_difficulty = difficulty + overwork_difficulty
 
 	if roll >= adjusted_difficulty:
@@ -705,25 +674,19 @@ func _apply_unserved_penalties_for_table(table: Dictionary) -> void:
 		_update_table_event_chance(table)
 
 
-func _event_table_for_group(group: String) -> Array:
-	if GameConfig.GROUP_EVENT_WEIGHTS.has(group):
-		return GameConfig.GROUP_EVENT_WEIGHTS[group]
-	return GameConfig.DEFAULT_EVENT_WEIGHTS
-
-
 func _generate_clients_for_hour(hour: int) -> Array:
 	# Generate client data for the specified hour based on pattern
-	# Returns array of dictionaries with social_status, race, group_size
+	# Returns array of dictionaries with archetype, group_size
 	var client_count = GameConfig.CLIENTS_PER_HOUR.get(hour, 0)
 	var clients = []
 
 	for i in range(client_count):
-		var social_status = _random_social_status()
-		var race = _random_race()
+		var archetype = _random_archetype()
+
 		var group_size = _random_group_size()
 		clients.append({
-			"social_status": social_status,
-			"race": race,
+			"archetype": archetype,
+
 			"group_size": group_size,
 		})
 
@@ -901,12 +864,12 @@ func _append_stock_report(logs: Array) -> void:
 
 func _init_wenches():
 	wenches.clear()
-	wenches.append(_make_wench("Lysa", 7, 4, 5, [], "elf"))
-	wenches.append(_make_wench("Brakka", 3, 5, 9, [], "human"))
-	wenches.append(_make_wench("Mimi", 5, 8, 7, [], "tiefling"))
+	wenches.append(_make_wench("Lysa", 7, 4, 5, []))
+	wenches.append(_make_wench("Brakka", 3, 5, 9, []))
+	wenches.append(_make_wench("Mimi", 5, 8, 7, []))
 
 
-func _make_wench(name, charm, service, stamina, assigned_tables, race = "human"):
+func _make_wench(name, charm, service, stamina, assigned_tables):
 	return {
 		"name": name,
 		"charm": charm,
@@ -918,43 +881,29 @@ func _make_wench(name, charm, service, stamina, assigned_tables, race = "human")
 		"current_state": "serving",
 		"recovery_hours": 0,
 		"traits": [],
-		"race": race,
+
 		"tips_earned": 0,  # Track tips earned by this wench
 	}
 
 
-func _make_table(id: int, label: String, social_status: String, race: String, group_size: int):
+func _make_table(id: int, label: String, archetype: String, group_size: int):
 	var visit_id = next_visit_id
 	next_visit_id += 1
-	# Derive liquor preference from social status
-	var liquor_preference = _get_liquor_for_status(social_status)
+	# Derive liquor preference from archetype
+	var liquor_preference = _get_liquor_for_archetype(archetype)
 
 	# Rowdiness starts at 0 and increases per hour
 	var rowdiness = 0
 	var event_chance = 0.0
 
 	# Calculate resource drain rate
-	var base_rate = GameConfig.SOCIAL_STATUS_BASE_DRAIN.get(social_status, 1.0)
+	var base_rate = GameConfig.ARCHETYPE_BASE_DRAIN.get(archetype, 1.0)
 	var size_modifier = 1.0
 	if group_size > 2:
 		size_modifier = 1.0 + (group_size - 2) * GameConfig.GROUP_SIZE_DRAIN_MODIFIER
 	var resource_drain_rate = base_rate * size_modifier
 
-	# Generate description (e.g., "A small group of noble dwarves")
-	# Note: rowdiness description will be updated dynamically as rowdiness increases
-	var size_desc = _get_size_description(group_size)
-	var description = "A %s group of %s %s" % [
-		size_desc,
-		social_status,
-		race + "s"
-	]
-
-	# Calculate attitude modifier (will be computed dynamically based on assigned wench)
-	# For now, store the race for compatibility lookup
-	var attitude_modifiers = {
-		"towards": race,  # This is the client race
-		"value": 0  # Will be computed when wench is assigned
-	}
+	var description := "%d %s%s" % [group_size, archetype.capitalize(), "s" if group_size != 1 else ""]
 
 	return {
 		"id": id,
@@ -962,15 +911,15 @@ func _make_table(id: int, label: String, social_status: String, race: String, gr
 		"peak_rowdiness": 0.0,
 		"label": label,
 		"group": description,  # Keep for backward compatibility
-		"social_status": social_status,
-		"race": race,
+		"archetype": archetype,
+
 		"group_size": group_size,
 		"rowdiness": rowdiness,
 		"consumption": 0,  # Track consumption/drunkenness (in pints)
 		"liquor_preference": liquor_preference,
 		"event_chance": event_chance,
 		"resource_drain_rate": resource_drain_rate,
-		"attitude_modifiers": attitude_modifiers,
+
 		"description": description,
 		"satisfaction": 0,
 		"patience": GameConfig.STARTING_PATIENCE,
@@ -1082,7 +1031,7 @@ func _colorize_liquor(liquor_name: String) -> String:
 # Counter service is opt-in so the legacy scene remains a useful simulation harness.
 func _make_counter_order(table: Dictionary) -> Dictionary:
 	var product: String = table["liquor_preference"]
-	var quantity := int(ceil(table["group_size"] * GameConfig.SOCIAL_STATUS_BASE_DRAIN.get(table["social_status"], 1.0)))
+	var quantity := int(ceil(table["group_size"] * GameConfig.ARCHETYPE_BASE_DRAIN.get(table["archetype"], 1.0)))
 	var unit_price: int = GameConfig.LIQUOR_PRICES[product]
 	var bill := quantity * unit_price
 	# Pay exactly from a mixed purse, or offer only enough gold pieces to cover the bill.
@@ -1135,8 +1084,9 @@ func submit_counter_order(order_id: String, tray: Dictionary, coins: Array, skip
 	if skip: change = order.tender
 	var net: int = order.tender - change
 	var difference := net - sale
+	var anger := 3 if table.archetype == "merchant" else 2
 	if difference > 0:
-		table.satisfaction -= 2
+		table.satisfaction -= anger
 		table.rowdiness += 3.0
 	till = balance
 	receipts.append({"received": order.payment, "returned": returned, "order_id": order_id, "visit_id": order["visit_id"], "quantity": delivered,
@@ -1145,7 +1095,7 @@ func submit_counter_order(order_id: String, tray: Dictionary, coins: Array, skip
 	phase = Phase.PROCESSING
 	var result := _resolve_table_service(table, delivered, difference)
 	if difference != 0:
-		var reaction := "Table %d: short by %d! Angry guests · satisfaction −2, rowdiness +3." % [order.slot,difference] if difference > 0 else "Table %d pockets %d extra." % [order.slot,-difference]
+		var reaction := "Table %d: short by %d! Angry guests · satisfaction −%d, rowdiness +3." % [order.slot,difference,anger] if difference > 0 else "Table %d pockets %d extra." % [order.slot,-difference]
 		result.phrasebook_updates.append({"text":reaction})
 	result["accepted"] = true
 	result["log_lines"].append("Table %d: %d items delivered · %d received · %d returned · %d sale." % [order["slot"], delivered, order["tender"], change, net])
@@ -1169,6 +1119,15 @@ func can_make_change() -> bool:
 	return false
 
 
+func waiting_tables() -> Array:
+	var waiting := []
+	if pending_order.is_empty(): return waiting
+	for table in tables:
+		if table.visit_id != pending_order.visit_id and table.active_wench == pending_order.server and not table.is_unserved:
+			waiting.append(table)
+	return waiting
+
+
 func exchange_next_door(id: String) -> bool:
 	if phase != Phase.AWAITING_ORDER or pending_order.id != id or can_make_change():
 		return false
@@ -1178,5 +1137,12 @@ func exchange_next_door(id: String) -> bool:
 			while purse[denomination] > 0:
 				purse[denomination] -= 1
 				purse[1] += denomination
-				if can_make_change(): return true
+				if can_make_change():
+					var server: String = pending_order.server
+					errand_costs[server] = errand_costs.get(server, 0) + 1
+					for table in waiting_tables():
+						table.rowdiness += 1.0
+						table.peak_rowdiness = maxf(table.peak_rowdiness, table.rowdiness)
+						_update_table_event_chance(table)
+					return true
 	return false

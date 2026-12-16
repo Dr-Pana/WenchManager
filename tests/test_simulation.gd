@@ -28,7 +28,7 @@ func fresh(seed_value: int = 12) -> Simulation:
 	return sim
 
 func add_visit(sim: Simulation, slot: int, staff: String = "Brakka") -> Dictionary:
-	var table = sim._make_table(slot, "Table %d" % slot, "poor", "human", 1)
+	var table = sim._make_table(slot, "Table %d" % slot, "laborer", 1)
 	table["active_wench"] = staff
 	table["is_unserved"] = staff == ""
 	sim.tables.append(table)
@@ -216,7 +216,7 @@ func _test_arrival_assignments() -> void:
 	var sim = fresh(1)
 	sim.phase = Simulation.Phase.ADMITTING
 	for i in range(20):
-		sim.pending_client_queue.append({"social_status": "poor", "race": "human", "group_size": 1})
+		sim.pending_client_queue.append({"archetype": "laborer", "group_size": 1})
 	sim.process_next_client_entry()
 	check(sim.has_pending_table_assignment(), "Admitted group pauses for portrait assignment")
 	var pending = sim.pending_table_assignments[0]
@@ -239,7 +239,7 @@ func _test_arrival_assignments() -> void:
 	sim.start_new_night(1)
 	sim.phase = Simulation.Phase.ADMITTING
 	for i in range(20):
-		sim.pending_client_queue.append({"social_status": "poor", "race": "human", "group_size": 1})
+		sim.pending_client_queue.append({"archetype": "laborer", "group_size": 1})
 	sim.process_next_client_entry()
 	sim.assign_wench_to_pending_table("Mimi", visit_id, serial)
 	check(sim.has_pending_table_assignment(), "Previous-night assignment cannot target reused visit ID")

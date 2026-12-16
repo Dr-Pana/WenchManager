@@ -173,6 +173,7 @@ func _build_ui() -> void:
 	room.add_child(floor_view)
 	floor_view.arrived.connect(_arrived)
 	table_detail = label(room, "", 15)
+	table_detail.mouse_filter = Control.MOUSE_FILTER_PASS
 	table_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	staff_title = label(left, "YOUR STAFF   /   Select a portrait to assign", 13, GOLD)
 	var roster := HBoxContainer.new()
@@ -365,11 +366,16 @@ func _apply(result: Dictionary) -> void:
 func _arrived() -> void:
 	if errand != "":
 		if sim.exchange_next_door(errand):
-			feedback.text = "%s is back with smaller coins." % sim.pending_order.server
+			feedback.text = "%s is back · −1 stamina at hour end." % sim.pending_order.server
 		errand = ""
 	_refresh()
 	if uncollected.is_empty() and sim.phase == Simulation.Phase.AWAITING_ORDER and not sim.can_make_change():
-		neighbor.dialog_text = "The drawer cannot make exact change. %s can break a coin next door." % sim.pending_order.server
+		neighbor.dialog_text = "No exact change. %s will spend 1 extra stamina at hour end." % sim.pending_order.server
+		var affected := PackedStringArray()
+		for other in sim.waiting_tables():
+			affected.append(other.label)
+		if not affected.is_empty():
+			neighbor.dialog_text += "\n+1 rowdiness: " + ", ".join(affected)
 		neighbor.ok_button_text = "Send %s next door" % sim.pending_order.server
 		neighbor.popup_centered()
 	if sim.phase == Simulation.Phase.PROCESSING: timer.start()
@@ -552,8 +558,9 @@ func _refresh() -> void:
 		if table["id"] == selected_slot: selected = table
 	table_detail.text = "Table %d · Empty. Click a table to inspect it." % selected_slot
 	if not selected.is_empty():
-		table_detail.text = "Table %d  ·  %s\n%s  ·  Satisfaction %+d  ·  Rowdiness %.1f / 15" % [selected_slot, selected["description"], selected["active_wench"] if not selected["is_unserved"] else "Unserved", selected["satisfaction"], selected["rowdiness"]]
+		table_detail.text = "Table %d  ·  %s\n%s  ·  Satisfaction %+d  ·  Rowdiness %.1f / 15" % [selected_slot, selected["description"] + " · " + selected.liquor_preference, selected["active_wench"] if not selected["is_unserved"] else "Unserved", selected["satisfaction"], selected["rowdiness"]]
 		table_detail.text += "\nEvent chance %.0f%% · Intervention at 10 · Cleared at 15" % (selected.event_chance*100)
+	table_detail.tooltip_text = "" if selected.is_empty() else GameConfig.PARTY_TRAITS[selected.archetype]
 	floor_view.tables = sim.tables
 	floor_view.sync_people(sim.wenches)
 	floor_view.selected_slot = selected_slot
@@ -571,7 +578,7 @@ func _refresh() -> void:
 		card["bar"].max_value = w["max_stamina"]
 		card["bar"].value = w["stamina"]
 		card["detail"].text = "%d / %d stamina\n%s" % [w["stamina"], w["max_stamina"], "Resting · %dh" % w["recovery_hours"] if w["current_state"] == "exhausted" else "%d tables · %d tips" % [w["assigned_tables"].size(), w["tips_earned"]]]
-		card.button.tooltip_text = "%s · %s\nCharm %d · Service %d\nStamina %d/%d · %d tables · %d tips\nCharm helps calm guests. Service helps with refills and spills." % [w.name, str(w.race).capitalize(), w.charm, w.service, w.stamina, w.max_stamina, w.assigned_tables.size(), w.tips_earned]
+		card.button.tooltip_text = "%s\nCharm %d · Service %d\nStamina %d/%d · %d tables · %d tips\nCharm helps calm guests. Service helps with refills and spills." % [w.name, w.charm, w.service, w.stamina, w.max_stamina, w.assigned_tables.size(), w.tips_earned]
 		var drink: Button = card.drink
 		var gain := sim.house_drink_gain(w)
 		drink.disabled = gain == 0
@@ -607,7 +614,7 @@ func _refresh() -> void:
 		ticket.text = "Orders arrive here during service.\nChoose a server for new guests on the left.\nStock and coins move when you settle an order."
 	if sim.has_pending_table_assignment():
 		host_name.text = "New at Table %02d" % selected_slot
-		ticket.text = "%s\nChoose a staff portrait for this group." % selected.description
+		ticket.text = "%s · %s\n%s\nChoose a staff portrait." % [selected.group, selected.liquor_preference, GameConfig.PARTY_TRAITS[selected.archetype]]
 	host_portrait.tooltip_text = ""
 	for staff_name in staff_cards:
 		if host_portrait.texture == PORTRAITS[staff_name]:
