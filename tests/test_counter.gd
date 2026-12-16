@@ -98,6 +98,13 @@ func run() -> void:
 	check(ui.sim.counter_service_enabled and not ui.next_button.disabled, "Default scene enables counter service")
 	ui.sim = fixture()
 	ui._apply({})
+	check(ui.floor_view.trip == "collect" and ui.timer.is_stopped(), "Server collects the ticket before counter input")
+	ui._serve()
+	check(ui.sim.receipts.is_empty(), "No early settlement during collection")
+	ui.floor_view._process(.75)
+	check(ui.floor_view.actors.Brakka.moving, "Courier moves toward the bar")
+	ui.floor_view._process(2)
+	check(ui.floor_view.waiting == "Brakka", "Server waits at counter")
 	ui.timer.stop()
 	await process_frame
 	check(ui.serve_button.get_global_rect().end.y <= root.get_visible_rect().size.y, "Serve action stays in fixed footer")
@@ -113,7 +120,9 @@ func run() -> void:
 	ui.serve_button.pressed.emit()
 	ui.timer.stop()
 	check(ui.sim.gold == 3 and ui.sim.receipts.size() == 1, "Shelf, coin and serve signals settle a real transaction")
+	check(ui.floor_view.trip == "deliver" and ui.timer.is_stopped(), "Delivery precedes next table")
 	ui._start_night()
+	check(ui.floor_view.trip == "" and ui.floor_view.visitors.is_empty(), "Restart cancels journeys")
 	check(ui.tray.is_empty() and ui.change_coins.is_empty() and ui.order_id.is_empty(), "Scene restart clears staged tray and payment")
 	await process_frame
 	check(ui.next_button.get_global_rect().end.y <= root.get_visible_rect().size.y, "Primary footer stays on screen")

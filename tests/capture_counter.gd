@@ -18,6 +18,7 @@ func capture() -> void:
 	ui.sim._sync_assignments()
 	ui._apply(ui.sim._begin_table_processing())
 	ui.timer.stop()
+	ui.floor_view._process(2.0)
 	var order: Dictionary = ui.sim.pending_order
 	for i in mini(3, order["quantity"]): ui._add_product(order["product"])
 	ui._add_coin(5)
