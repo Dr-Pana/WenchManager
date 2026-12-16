@@ -22,6 +22,10 @@ var neighbor: AcceptDialog
 var errand := ""
 var reaction := ""
 var coin_buttons: Array[Button] = []
+var incoming: VBoxContainer
+var payment_row: HFlowContainer
+var pickup_status: Label
+var uncollected: Array[int] = []
 var ticket: Label
 var host_portrait: TextureRect
 var host_name: Label
@@ -214,6 +218,12 @@ func _build_ui() -> void:
 	var paper := panel(counter, Color("ddd0b4"))
 	ticket = label(paper, "", 16, Color("342e27"))
 	ticket.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	incoming = panel(counter, Color("193839"))
+	pickup_status = label(incoming, "", 16, GOLD)
+	payment_row = HFlowContainer.new()
+	payment_row.add_theme_constant_override("h_separation", 7)
+	incoming.add_child(payment_row)
+	button(incoming, "Collect all   ·   Space", _take_all)
 	order_controls = VBoxContainer.new()
 	order_controls.add_theme_constant_override("separation", 6)
 	counter.add_child(order_controls)
@@ -330,6 +340,10 @@ func _apply(result: Dictionary) -> void:
 		selected_slot = sim.pending_table_assignments[0]["id"]
 	if not sim.pending_order.is_empty() and order_id != sim.pending_order["id"]:
 		order_id = sim.pending_order["id"]
+		uncollected.clear()
+		for value in [5,2,1]:
+			for i in sim.pending_order.payment[value]: uncollected.append(value)
+		_build_payment()
 		floor_view.tables = sim.tables
 		floor_view.sync_people(sim.wenches)
 		floor_view.walk(sim.pending_order.server, sim.pending_order.slot, "collect")
@@ -338,6 +352,7 @@ func _apply(result: Dictionary) -> void:
 		change_coins.clear()
 		feedback.text = "Click stock to prepare the order, then count out change."
 	if sim.phase != Simulation.Phase.AWAITING_ORDER:
+		uncollected.clear()
 		order_id = ""
 		tray.clear()
 		change_coins.clear()
@@ -351,11 +366,46 @@ func _arrived() -> void:
 			feedback.text = "%s is back with smaller coins." % sim.pending_order.server
 		errand = ""
 	_refresh()
-	if sim.phase == Simulation.Phase.AWAITING_ORDER and not sim.can_make_change():
+	if uncollected.is_empty() and sim.phase == Simulation.Phase.AWAITING_ORDER and not sim.can_make_change():
 		neighbor.dialog_text = "The drawer cannot make exact change. %s can break a coin next door." % sim.pending_order.server
 		neighbor.ok_button_text = "Send %s next door" % sim.pending_order.server
 		neighbor.popup_centered()
 	if sim.phase == Simulation.Phase.PROCESSING: timer.start()
+
+func _build_payment() -> void:
+	for old in payment_row.get_children():
+		payment_row.remove_child(old)
+		old.queue_free()
+	for value in uncollected:
+		var piece := Button.new()
+		piece.custom_minimum_size = Vector2(49,49)
+		piece.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		piece.text = str(value)
+		piece.tooltip_text = "Take " + preload("res://ui/counter/coin_stack.gd").NAMES[value]
+		piece.add_theme_font_size_override("font_size",20)
+		var metal: Color = preload("res://ui/counter/coin_stack.gd").METAL[value]
+		for state in ["normal","hover","pressed","disabled"]:
+			var style := box(metal.lightened(.20) if state == "hover" else metal,25)
+			style.set_content_margin_all(0)
+			style.set_border_width_all(3)
+			style.border_color = metal.darkened(.32)
+			piece.add_theme_stylebox_override(state,style)
+			piece.add_theme_color_override("font_color" if state == "normal" else "font_"+state+"_color",Color("38251b"))
+		payment_row.add_child(piece)
+		piece.pressed.connect(_pickup.bind(piece,value,order_id))
+
+func _pickup(piece: Button, value: int, id: String) -> void:
+	if id != order_id or not incoming.visible or piece.disabled or not uncollected.has(value): return
+	piece.disabled = true
+	piece.modulate.a = .17
+	uncollected.erase(value)
+	if uncollected.is_empty(): _arrived()
+	else: _refresh()
+
+func _take_all() -> void:
+	if not incoming.visible or uncollected.is_empty(): return
+	uncollected.clear()
+	_arrived()
 
 func _record(text: String) -> void:
 	if text.is_empty(): return
@@ -393,7 +443,7 @@ func _assign(staff_name: String) -> void:
 				return
 
 func _add_product(product: String) -> void:
-	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "": return
+	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "" or not uncollected.is_empty(): return
 	var available: int = sim.stock.get(sim._liquor_key_from_preference(product), 0)
 	if tray.get(product, 0) < available and _tray_count() < 24:
 		tray[product] = tray.get(product, 0) + 1
@@ -410,13 +460,13 @@ func _tray_count() -> int:
 	return total
 
 func _add_coin(value: int) -> void:
-	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "": return
+	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "" or not uncollected.is_empty(): return
 	if _remaining(value) > 0 and _change_total() + value <= sim.pending_order["tender"]:
 		change_coins.append(value)
 	_refresh_tray()
 
 func _remaining(value: int) -> int:
-	return sim.till[value] + sim.pending_order.get("payment", {}).get(value, 0) - change_coins.count(value)
+	return sim.till[value] + sim.pending_order.get("payment", {}).get(value, 0) - change_coins.count(value) - uncollected.count(value)
 
 func _change_total() -> int:
 	var total := 0
@@ -433,7 +483,7 @@ func _clear_tray() -> void:
 	_refresh_tray()
 
 func _serve() -> void:
-	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "": return
+	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "" or not uncollected.is_empty(): return
 	var order := sim.pending_order.duplicate()
 	var result := sim.submit_counter_order(order_id, tray, change_coins)
 	if not result.get("accepted", false):
@@ -479,10 +529,11 @@ func _refresh() -> void:
 	var active: bool = sim.phase == Simulation.Phase.AWAITING_ORDER and floor_view.trip == ""
 	next_button.disabled = sim.phase != Simulation.Phase.BETWEEN_HOURS
 	next_button.text = "Open the doors  →" if sim.hour == 0 else "Next hour  →"
-	order_controls.visible = active
+	incoming.visible = active and not uncollected.is_empty()
+	order_controls.visible = active and not incoming.visible
 	decision_title.visible = sim.has_pending_choices()
-	serve_button.visible = active
-	serve_button.disabled = not active
+	serve_button.visible = order_controls.visible
+	serve_button.disabled = not order_controls.visible
 	clear_button.disabled = not active
 	skip_button.disabled = not active
 	for coin in coin_buttons: coin.disabled = not active
@@ -514,14 +565,17 @@ func _refresh() -> void:
 		var amount: int = sim.stock.get(sim._liquor_key_from_preference(PRODUCTS[i]), 0)
 		shelf_buttons[i].text = "%s\n%d g\n%d left" % [SHORT_NAMES[i], GameConfig.LIQUOR_PRICES[PRODUCTS[i]], amount]
 	if active:
-		if not sim.can_make_change():
+		if uncollected.is_empty() and not sim.can_make_change():
 			feedback.text = "Small change needed next door."
 			serve_button.disabled = true
 		var o := sim.pending_order
 		host_portrait.texture = PORTRAITS.get(o["server"])
 		host_name.text = "%s · Table %d" % [o["server"], o["slot"]]
 		var available := mini(o["quantity"], sim.stock.get(o["stock_key"], 0))
-		ticket.text = "ORDER  %02d\n%d × %s   @ %d gold\nBill: %d   ·   Payment received: %d\n%d copper   ·   %d silver   ·   %d gold coins" % [sim.receipts.size() + 1, o["quantity"], o["product"].capitalize(), o["unit_price"], available * o["unit_price"], o["tender"], o.payment[1], o.payment[2], o.payment[5]]
+		ticket.text = "ORDER  %02d    ·    %d × %s   @ %d\nBill: %d    ·    %s: %d" % [sim.receipts.size()+1,o.quantity,o.product.capitalize(),o.unit_price,available*o.unit_price,"Offered" if incoming.visible else "Collected",o.tender]
+		var taken: int = o.tender
+		for value in uncollected: taken -= value
+		pickup_status.text = "PAYMENT   /   %d of %d collected" % [taken, o.tender]
 		if available < o["quantity"]:
 			ticket.text += "\nShort stock: supply %d; refund the rest." % available
 	else:
@@ -545,6 +599,7 @@ func _refresh() -> void:
 		Simulation.Phase.AWAITING_CHOICE: prompt.text = "A table needs your decision at the counter."
 		Simulation.Phase.CLOSED: prompt.text = "Doors closed. Your night's results are at the counter."
 		_: prompt.text = "Service in progress…"
+	if incoming.visible: prompt.text = "Take the coins on the payment mat, then fill the order."
 	if floor_view.trip != "":
 		host_portrait.texture = PORTRAITS.get(floor_view.courier)
 		host_name.text = "%s · Table %d" % [floor_view.courier, floor_view.destination]
@@ -567,6 +622,7 @@ func _input(event: InputEvent) -> void:
 	elif event.keycode == KEY_E: _add_coin(5)
 	elif event.keycode == KEY_BACKSPACE: _undo_coin()
 	elif event.keycode == KEY_ENTER: _serve()
+	elif event.keycode == KEY_SPACE and incoming.visible: _take_all()
 	elif event.keycode == KEY_SPACE and sim.phase == Simulation.Phase.BETWEEN_HOURS: _next_hour()
 	else: return
 	get_viewport().set_input_as_handled()

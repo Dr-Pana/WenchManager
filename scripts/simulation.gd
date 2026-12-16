@@ -1044,16 +1044,11 @@ func _make_counter_order(table: Dictionary) -> Dictionary:
 	var quantity := int(ceil(table["group_size"] * GameConfig.SOCIAL_STATUS_BASE_DRAIN.get(table["social_status"], 1.0)))
 	var unit_price: int = GameConfig.LIQUOR_PRICES[product]
 	var bill := quantity * unit_price
-	var tender := int(ceil(bill / 5.0)) * 5 + 5
-	# Vary the coins without consuming the gameplay RNG.
-	var payment := {1: 0, 2: 0, 5: int(tender / 5)}
-	match (table.visit_id + hour) % 3:
-		0: payment = {1: 1, 2: 2, 5: payment[5] - 1}
-		2: payment = {1: 3, 2: 1, 5: payment[5] - 1}
-	# Independent of event rolls; roughly one in four tickets.
+	# Pay exactly from a mixed purse, or offer only enough gold pieces to cover the bill.
+	var tender := int(ceil(bill / 5.0)) * 5
 	if hash("%s:%s:%s" % [rng.seed, hour, table.visit_id]) % 4 == 0:
 		tender = bill
-		payment = {1: bill % 5 % 2, 2: int((bill % 5) / 2), 5: int(bill / 5)}
+	var payment := {1: tender % 5 % 2, 2: int((tender % 5) / 2), 5: int(tender / 5)}
 	return {"id": "%d:%d:%d" % [night_serial, hour, table["visit_id"]],
 		"visit_id": table["visit_id"], "slot": table["id"], "server": table["active_wench"],
 		"product": product, "stock_key": _liquor_key_from_preference(product),
