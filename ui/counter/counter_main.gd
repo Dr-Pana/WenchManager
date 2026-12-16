@@ -12,6 +12,7 @@ const GOLD := Color("ddb36b")
 const MUTED := Color("adaba2")
 var sim := Simulation.new()
 var floor_view: Control
+var staff_title: Label
 var clock: Label
 var wallet: Label
 var progress: ProgressBar
@@ -166,7 +167,7 @@ func _build_ui() -> void:
 	floor_view.arrived.connect(_arrived)
 	table_detail = label(room, "", 15)
 	table_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label(left, "YOUR STAFF   /   Select a portrait to assign", 13, GOLD)
+	staff_title = label(left, "YOUR STAFF   /   Select a portrait to assign", 13, GOLD)
 	var roster := HBoxContainer.new()
 	roster.add_theme_constant_override("separation", 10)
 	left.add_child(roster)
@@ -336,6 +337,10 @@ func _record(text: String) -> void:
 
 func _step() -> void:
 	if sim.phase == Simulation.Phase.ADMITTING:
+		if floor_view.departures_pending():
+			timer.start(.10)
+			return
+		timer.wait_time = .5
 		_apply(sim.process_next_client_entry())
 	elif sim.phase == Simulation.Phase.PROCESSING:
 		_apply(sim.process_next_table())
@@ -344,6 +349,7 @@ func _next_hour() -> void:
 	_apply(sim.advance_hour())
 
 func _select_table(slot: int) -> void:
+	if sim.has_pending_table_assignment(): return
 	selected_slot = slot
 	_refresh()
 
@@ -375,9 +381,12 @@ func _tray_count() -> int:
 
 func _add_coin(value: int) -> void:
 	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "": return
-	if _change_total() + value <= sim.pending_order["tender"]:
+	if _remaining(value) > 0 and _change_total() + value <= sim.pending_order["tender"]:
 		change_coins.append(value)
 	_refresh_tray()
+
+func _remaining(value: int) -> int:
+	return sim.till[value] + sim.pending_order.get("payment", {}).get(value, 0) - change_coins.count(value)
 
 func _change_total() -> int:
 	var total := 0
@@ -396,7 +405,7 @@ func _clear_tray() -> void:
 func _serve() -> void:
 	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "": return
 	var order := sim.pending_order.duplicate()
-	var result := sim.submit_counter_order(order_id, tray, _change_total())
+	var result := sim.submit_counter_order(order_id, tray, change_coins)
 	if not result.get("accepted", false):
 		feedback.text = result.get("error", "Check the order.")
 		return
@@ -407,12 +416,16 @@ func _serve() -> void:
 func _skip() -> void:
 	if sim.phase == Simulation.Phase.AWAITING_ORDER and floor_view.trip == "":
 		floor_view.walk(sim.pending_order.server, sim.pending_order.slot, "refund")
-		_apply(sim.submit_counter_order(order_id, {}, 0, true))
+		_apply(sim.submit_counter_order(order_id, {}, [], true))
 
 func _toggle_history() -> void:
 	history.visible = not history.visible
 
 func _refresh_tray() -> void:
+	for i in coin_buttons.size():
+		var value: int = [1,2,5][i]
+		coin_buttons[i].text = "● %d   × %d" % [value, _remaining(value)]
+		coin_buttons[i].disabled = sim.pending_order.is_empty() or _remaining(value) <= 0 or _change_total() + value > sim.pending_order.tender
 	tray_art.items = tray
 	tray_art.coins = change_coins
 	tray_art.queue_redraw()
@@ -427,7 +440,8 @@ func _refresh_tray() -> void:
 
 func _refresh() -> void:
 	clock.text = "%s  /  %d of 8 hours" % [sim._format_time(sim.hour), sim.hour]
-	wallet.text = "   SALES  %d" % sim.gold
+	wallet.text = "   Sales %d   |   Till  1×%d   2×%d   5×%d" % [sim.gold, sim.till[1], sim.till[2], sim.till[5]]
+	wallet.add_theme_font_size_override("font_size", 16)
 	progress.value = sim.hour
 	var active: bool = sim.phase == Simulation.Phase.AWAITING_ORDER and floor_view.trip == ""
 	next_button.disabled = sim.phase != Simulation.Phase.BETWEEN_HOURS
@@ -452,6 +466,10 @@ func _refresh() -> void:
 	if sim.has_pending_table_assignment(): floor_view.attention_slot = sim.pending_table_assignments[0]["id"]
 	if sim.has_pending_choices():
 		floor_view.attention_slot = sim._find_visit(sim.pending_choices[0]["visit_id"]).get("id", -1)
+	floor_view.assign_slot = selected_slot if sim.has_pending_table_assignment() else -1
+	staff_title.text = "YOUR STAFF   /   Select a portrait to assign"
+	if sim.has_pending_table_assignment():
+		staff_title.text = "NEW GROUP   ·   TABLE %02d   /   Choose a server below" % selected_slot
 	floor_view.queue_redraw()
 	for w in sim.wenches:
 		var card: Dictionary = staff_cards[w["name"]]
@@ -463,17 +481,23 @@ func _refresh() -> void:
 		var amount: int = sim.stock.get(sim._liquor_key_from_preference(PRODUCTS[i]), 0)
 		shelf_buttons[i].text = "%s\n%d g\n%d left" % [SHORT_NAMES[i], GameConfig.LIQUOR_PRICES[PRODUCTS[i]], amount]
 	if active:
+		if not sim.can_make_change():
+			feedback.text = "No exact change in the drawer. Return payment to decline."
+			serve_button.disabled = true
 		var o := sim.pending_order
 		host_portrait.texture = PORTRAITS.get(o["server"])
 		host_name.text = "%s · Table %d" % [o["server"], o["slot"]]
 		var available := mini(o["quantity"], sim.stock.get(o["stock_key"], 0))
-		ticket.text = "ORDER  %02d\n%d × %s   @ %d gold\nBill: %d   ·   Payment received: %d\nReturn %d gold in change." % [sim.receipts.size() + 1, o["quantity"], o["product"].capitalize(), o["unit_price"], available * o["unit_price"], o["tender"], o["tender"] - available * o["unit_price"]]
+		ticket.text = "ORDER  %02d\n%d × %s   @ %d gold\nBill: %d   ·   Payment received: %d\nCoins received:  1×%d   2×%d   5×%d" % [sim.receipts.size() + 1, o["quantity"], o["product"].capitalize(), o["unit_price"], available * o["unit_price"], o["tender"], o.payment[1], o.payment[2], o.payment[5]]
 		if available < o["quantity"]:
 			ticket.text += "\nShort stock: supply %d; refund the rest." % available
 	else:
 		host_portrait.texture = null
 		host_name.text = "The counter is quiet"
 		ticket.text = "Orders arrive here during service.\nChoose a server for new guests on the left.\nStock and coins move when you settle an order."
+	if sim.has_pending_table_assignment():
+		host_name.text = "New at Table %02d" % selected_slot
+		ticket.text = "%s\nChoose a staff portrait for this group." % selected.description
 	for child in choices.get_children():
 		choices.remove_child(child)
 		child.queue_free()
