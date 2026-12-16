@@ -26,28 +26,43 @@ func fixture(amount: int = 90) -> Simulation:
 func settle(sim: Simulation) -> Dictionary:
 	var o := sim.pending_order.duplicate(true)
 	var quantity := mini(o["quantity"], sim.stock[o["stock_key"]])
-	return sim.submit_counter_order(o["id"], {o["product"]: quantity}, o["tender"] - quantity * o["unit_price"])
+	var due: int = o.tender - quantity * o.unit_price
+	var coins := []
+	for value in [5,2,1]:
+		for i in mini(sim.till[value] + o.payment[value], int(due/value)):
+			coins.append(value)
+			due -= value
+	return sim.submit_counter_order(o.id, {o.product: quantity}, coins, due != 0)
 
 func run() -> void:
 	var sim := fixture()
 	check(sim.phase == Simulation.Phase.AWAITING_ORDER and sim.hour_in_progress, "Order pauses the active hour")
 	check(sim.stock["cheap_ale"] == 90 and sim.gold == 0, "Presenting order spends nothing")
 	var o := sim.pending_order.duplicate(true)
+	var opening := sim.till.duplicate()
+	sim.till[1] = 0
+	check(sim.can_make_change(), "Five plus two still possible without ones")
+	sim.till[2] = 0
+	check(not sim.can_make_change(), "Fives alone cannot make seven")
+	sim.till[2] = 12
+	check(not sim.submit_counter_order(o.id, {"cheap ale":3}, [5,1,1]).accepted and sim.till[1]==0, "Exact value cannot spend missing coins")
+	sim.till = opening.duplicate()
 	var snapshot := sim.stock.duplicate()
-	check(not sim.submit_counter_order(o["id"], {"mead": 3}, 7)["accepted"], "Wrong items rejected")
-	check(not sim.submit_counter_order(o["id"], {"cheap ale": -3}, 7)["accepted"], "Negative quantities rejected")
-	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3.0}, 7)["accepted"], "Noninteger quantities rejected")
-	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3}, 0)["accepted"], "Incorrect change rejected")
+	check(not sim.submit_counter_order(o["id"], {"mead": 3}, [5,2])["accepted"], "Wrong items rejected")
+	check(not sim.submit_counter_order(o["id"], {"cheap ale": -3}, [5,2])["accepted"], "Negative quantities rejected")
+	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3.0}, [5,2])["accepted"], "Noninteger quantities rejected")
+	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3}, [])["accepted"], "Incorrect change rejected")
 	check(sim.stock == snapshot and sim.gold == 0 and sim.receipts.is_empty(), "Invalid attempts have no economic effect")
 	sim.advance_hour()
 	sim.process_next_table()
 	check(sim.pending_order == o and sim.hour == 0, "Hour and next-table inputs cannot bypass pending order")
 	check(settle(sim)["accepted"], "Correct tray and change accepted")
+	check(sim.till == {1:16,2:11,5:7}, "Two fives received; five and two returned")
 	check(sim.gold == 3 and sim.stock["cheap_ale"] == 87 and sim.receipts.size() == 1, "Single settlement deducts stock and books net payment once")
-	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3}, 7)["accepted"] and sim.gold == 3, "Duplicate settlement rejected")
+	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3}, [5,2])["accepted"] and sim.gold == 3, "Duplicate settlement rejected")
 	sim.start_new_night(12)
 	check(sim.pending_order.is_empty() and sim.receipts.is_empty(), "Restart clears order and receipts")
-	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3}, 7)["accepted"], "Prior-night order rejected")
+	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3}, [5,2])["accepted"], "Prior-night order rejected")
 	for amount in [0, 2, 3]:
 		sim = fixture(amount)
 		settle(sim)
@@ -55,7 +70,7 @@ func run() -> void:
 		var receipt: Dictionary = sim.receipts[0]
 		check(receipt["tender"] - receipt["change"] == receipt["sale"], "Payment is conserved")
 	sim = fixture()
-	sim.submit_counter_order(sim.pending_order["id"], {}, 0, true)
+	sim.submit_counter_order(sim.pending_order["id"], {}, [], true)
 	check(sim.gold == 0 and sim.stock["cheap_ale"] == 90 and sim.receipts[0]["skipped"], "Decline refunds all payment and spends no stock")
 	for amount in [0, 2, 3]:
 		sim = fixture(amount)
@@ -89,6 +104,7 @@ func run() -> void:
 		var sales := 0
 		for receipt in sim.receipts: sales += receipt["sale"]
 		check(budget > 0 and sim.hour == 8 and sim.tables.is_empty(), "Counter night reaches closing")
+		check(sim.till[1]+2*sim.till[2]+5*sim.till[5] == 70+sales, "Till conserved at closing")
 		check(sim.gold == sales, "Night sales match counter receipt ledger")
 	# Exercise real scene controls and layout, not just simulation calls.
 	var ui = load("res://CounterMain.tscn").instantiate()
@@ -126,6 +142,27 @@ func run() -> void:
 	check(ui.tray.is_empty() and ui.change_coins.is_empty() and ui.order_id.is_empty(), "Scene restart clears staged tray and payment")
 	await process_frame
 	check(ui.next_button.get_global_rect().end.y <= root.get_visible_rect().size.y, "Primary footer stays on screen")
+	ui.sim = fixture()
+	ui._apply({})
+	ui.timer.stop()
+	ui.floor_view._process(2)
+	check(not ui.ticket.text.contains("Return 7"), "Ticket conceals answer")
+	ui._start_night()
+	var t: Dictionary = ui.sim._make_table(2, "Table 2", "poor", "human", 2)
+	ui.sim.tables.append(t)
+	ui._refresh()
+	ui.sim.tables.clear()
+	ui._refresh()
+	check(ui.floor_view.departures_pending(), "Door waits for outgoing guests")
+	ui.floor_view._process(2)
+	check(not ui.floor_view.departures_pending(), "Admissions resume after exit")
+	var incoming: Dictionary = ui.sim._make_table(2, "Table 2", "poor", "human", 3)
+	ui.sim.tables.append(incoming)
+	ui.sim.pending_table_assignments = [incoming]
+	ui.sim.phase = Simulation.Phase.AWAITING_ASSIGNMENT
+	ui._apply({})
+	ui._select_table(4)
+	check(ui.selected_slot == 2 and ui.floor_view.assign_slot == 2, "Reused table stays locked to incoming group")
 	ui.queue_free()
 	await process_frame
 	print("Counter: %d checks, %d failures" % [checks, failures])

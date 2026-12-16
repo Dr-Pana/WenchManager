@@ -9,7 +9,7 @@ The reference viewport is 1440 × 960 and scales with the window.
 1. Open the doors. Each new group highlights its table. Click a staff portrait to assign it.
 2. During service, the assigned server appears at the counter with an order and payment.
 3. Click bottle controls to place individual servings in the tray. Click a mug to return it.
-4. Count out 1-, 2- or 5-gold coins. The ticket shows the amount due and change required.
+4. Count out 1-, 2- or 5-gold coins. The ticket shows the bill and payment; calculate change yourself.
 5. **Serve & settle** commits the transaction and resumes service. Wrong items or change
    leave the order open with corrective feedback and spend nothing.
 6. Resolve rowdy-table choices, then arrange staffing and advance the next hour.
@@ -33,8 +33,7 @@ choice cannot bypass a pending order. Order IDs include night, hour and unique v
 
 Demand uses the existing hourly quantity and price rules. Payment is an abstract
 single-currency amount rounded up to the next multiple of five, plus five, so players
-can practice making change. Coin denominations are currently unlimited; this is not
-an opening-float or finite-denomination economy yet.
+can practice making change. Start each night with 16 singles, 12 twos and 6 fives (70 gold). The header shows settled counts. Coin buttons include incoming tender and exclude staged change. Settlement records both coin mixes. If no exact combination exists, return the payment to decline the sale.
 
 The tray is a reversible preview. Only accepted settlement deducts stock, credits sales,
 updates consumption and satisfaction, resolves the table's event, and writes a receipt.
@@ -50,8 +49,7 @@ when the promised round was completely supplied. Free rounds remain direct table
 interventions, not a second manually prepared order.
 
 No real-time countdown: simulation time pauses for every assignment, order and decision.
-The change amount is deliberately shown in this first version. This tests handling
-objects and transactions before adding arithmetic difficulty or pressure.
+The pulsing NEW marker locks assignment to the incoming visit. Departing groups clear before admissions in normal speed.
 
 ## Validation
 
@@ -74,7 +72,7 @@ physical transfers of goods and money, staff loyalties and resistance funding. T
 build keeps the current fantasy roster and establishes the counter transaction seam.
 It does not choose a historical country or implement faction currencies yet.
 
-Suggested next bounded build: finite till inventory, a second fictional currency,
+Suggested next bounded build: a second fictional currency,
 and a night ledger. Decide denomination/exchange rules before introducing resistance
 transactions. Then consider order patience, staff mistakes, loyalty consequences and
 multi-night persistence. Optional LLM narration should receive already-resolved events;

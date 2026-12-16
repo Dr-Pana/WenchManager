@@ -22,6 +22,7 @@ var hour_in_progress: bool:
 		return phase in [Phase.ADMITTING, Phase.AWAITING_ASSIGNMENT, Phase.PROCESSING, Phase.AWAITING_CHOICE, Phase.AWAITING_ORDER]
 var counter_service_enabled := false
 var pending_order: Dictionary = {}
+var till: Dictionary = {}
 var receipts: Array[Dictionary] = []
 var night_serial: int = 0
 var pending_client_queue: Array = []
@@ -50,6 +51,7 @@ func start_new_night(seed_value: int = -1) -> Dictionary:
 	pending_choices.clear()
 	pending_order.clear()
 	receipts.clear()
+	till = GameConfig.OPENING_TILL.duplicate()
 	pending_client_queue.clear()
 	pending_table_assignments.clear()
 	current_hour_tables.clear()
@@ -1039,12 +1041,18 @@ func _make_counter_order(table: Dictionary) -> Dictionary:
 	var quantity := int(ceil(table["group_size"] * GameConfig.SOCIAL_STATUS_BASE_DRAIN.get(table["social_status"], 1.0)))
 	var unit_price: int = GameConfig.LIQUOR_PRICES[product]
 	var bill := quantity * unit_price
+	var tender := int(ceil(bill / 5.0)) * 5 + 5
+	# Vary the coins without consuming the gameplay RNG.
+	var payment := {1: 0, 2: 0, 5: int(tender / 5)}
+	match (table.visit_id + hour) % 3:
+		0: payment = {1: 1, 2: 2, 5: payment[5] - 1}
+		2: payment = {1: 3, 2: 1, 5: payment[5] - 1}
 	return {"id": "%d:%d:%d" % [night_serial, hour, table["visit_id"]],
 		"visit_id": table["visit_id"], "slot": table["id"], "server": table["active_wench"],
 		"product": product, "stock_key": _liquor_key_from_preference(product),
-		"quantity": quantity, "unit_price": unit_price, "tender": int(ceil(bill / 5.0)) * 5 + 5}
+		"quantity": quantity, "unit_price": unit_price, "tender": tender, "payment": payment}
 
-func submit_counter_order(order_id: String, tray: Dictionary, change: int, skip: bool = false) -> Dictionary:
+func submit_counter_order(order_id: String, tray: Dictionary, coins: Array, skip: bool = false) -> Dictionary:
 	if phase != Phase.AWAITING_ORDER or pending_order.get("id", "") != order_id:
 		return _counter_error("That order is no longer active.")
 	var table = _find_visit(pending_order["visit_id"])
@@ -1053,6 +1061,21 @@ func submit_counter_order(order_id: String, tray: Dictionary, change: int, skip:
 	var order := pending_order.duplicate(true)
 	var available := mini(order["quantity"], stock.get(order["stock_key"], 0))
 	var delivered := 0 if skip else available
+	var returned := {1: 0, 2: 0, 5: 0}
+	var change := 0
+	var balance := till.duplicate()
+	for value in balance:
+		balance[value] += order.payment[value]
+	if skip:
+		returned = order.payment.duplicate()
+		balance = till.duplicate()
+	else:
+		for value in coins:
+			if typeof(value) != TYPE_INT or not balance.has(value) or balance[value] <= 0:
+				return _counter_error("That coin is unavailable.")
+			balance[value] -= 1
+			returned[value] += 1
+			change += value
 	if not skip:
 		for product in tray:
 			if typeof(tray[product]) != TYPE_INT or tray[product] < 0:
@@ -1064,7 +1087,8 @@ func submit_counter_order(order_id: String, tray: Dictionary, change: int, skip:
 		if change != order["tender"] - delivered * order["unit_price"]:
 			return _counter_error("The change does not match the amount supplied.")
 	var sale: int = delivered * order["unit_price"]
-	receipts.append({"order_id": order_id, "visit_id": order["visit_id"], "quantity": delivered,
+	till = balance
+	receipts.append({"received": order.payment, "returned": returned, "order_id": order_id, "visit_id": order["visit_id"], "quantity": delivered,
 		"sale": sale, "tender": order["tender"], "change": order["tender"] - sale, "skipped": skip})
 	pending_order.clear()
 	phase = Phase.PROCESSING
@@ -1078,3 +1102,14 @@ func _counter_error(message: String) -> Dictionary:
 	result["accepted"] = false
 	result["error"] = message
 	return result
+
+func can_make_change() -> bool:
+	if pending_order.is_empty(): return false
+	var o := pending_order
+	var due: int = o.tender - mini(o.quantity, stock[o.stock_key]) * o.unit_price
+	# Try each possible number of fives; twos and ones cover the remainder.
+	for fives in range(mini(int(due / 5), till[5] + o.payment[5]), -1, -1):
+		var rest := due - 5*fives
+		var twos := mini(int(rest / 2), till[2] + o.payment[2])
+		if rest - 2*twos <= till[1] + o.payment[1]: return true
+	return false

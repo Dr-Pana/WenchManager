@@ -2,6 +2,7 @@ extends Control
 ## A scalable, clickable floor. Visual state is supplied by the controller.
 signal table_selected(slot: int)
 var tables: Array = []
+var assign_slot := -1
 var selected_slot := 1
 var attention_slot := -1
 var portraits: Dictionary = {}
@@ -75,6 +76,22 @@ func _draw() -> void:
 
 	draw_people(true)
 	draw_staff()
+	if assign_slot > 0:
+		var c := center_for(assign_slot)
+		var pulse := sin(elapsed * 5.0)
+		var border := _box(Color.TRANSPARENT)
+		border.border_color = Color("ffda74")
+		border.set_border_width_all(3)
+		draw_style_box(border, Rect2(c-Vector2(68,42),Vector2(136,84)).grow(2*pulse))
+		draw_style_box(_box(Color("ffda74")),Rect2(c-Vector2(65,15),Vector2(130,30)))
+		word(c+Vector2(-54,5),"NEW  ·  TABLE %02d" % assign_slot,Color("392015"),13)
+
+func departures_pending() -> bool:
+	if fast: return false
+	for group in visitors.values():
+		if group.exit >= 0 and elapsed - group.exit < 1.0 + (group.count - 1)*.08:
+			return true
+	return false
 
 func _box(color: Color) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()

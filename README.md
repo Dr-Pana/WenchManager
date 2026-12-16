@@ -20,8 +20,8 @@ Closing results appear at 1am. **New Night** asks before clearing an active run.
 
 See [the counter play guide](docs/counter-service.md) for shortcuts, transaction rules,
 validation and next design decisions. The reference viewport is 1440 × 960 and scales
-with the window. This first counter build uses one abstract currency and unlimited
-change denominations; finite cash, campaign saves and faction systems are future work.
+with the window. This first counter build uses one abstract currency and a finite
+cash drawer; campaign saves and faction systems are future work.
 
 ## Verify
 
