@@ -43,7 +43,8 @@ func _draw() -> void:
 	for value in coins:
 		if coin_x > size.x - 20: break
 		var pos := Vector2(coin_x, size.y - 17)
-		draw_circle(pos, 11, Color("cba35d"))
-		draw_arc(pos, 8, 0, TAU, 24, Color("f4d694"), 1)
+		var metal: Color = preload("res://ui/counter/coin_stack.gd").METAL[value]
+		draw_circle(pos, 11, metal)
+		draw_arc(pos, 8, 0, TAU, 24, metal.lightened(.4), 1)
 		draw_string(ThemeDB.fallback_font, pos + Vector2(-4, 5), str(value), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("493725"))
 		coin_x += 26

@@ -51,7 +51,23 @@ func run() -> void:
 	check(not sim.submit_counter_order(o["id"], {"mead": 3}, [5,2])["accepted"], "Wrong items rejected")
 	check(not sim.submit_counter_order(o["id"], {"cheap ale": -3}, [5,2])["accepted"], "Negative quantities rejected")
 	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3.0}, [5,2])["accepted"], "Noninteger quantities rejected")
-	check(not sim.submit_counter_order(o["id"], {"cheap ale": 3}, [])["accepted"], "Incorrect change rejected")
+	var short := fixture()
+	var extra := fixture()
+	short.submit_counter_order(o.id, {"cheap ale":3}, [5])
+	extra.submit_counter_order(o.id, {"cheap ale":3}, [5,2,1])
+	check(short.gold == 5 and short.receipts[0].change == 5, "Short change retained")
+	check(extra.gold == 2 and extra.receipts[0].change == 8, "Patrons pocket excess")
+	check(short.tables[0].rowdiness > extra.tables[0].rowdiness and short.tables[0].satisfaction < extra.tables[0].satisfaction, "Short change angers patrons")
+	var stuck := fixture()
+	stuck.till = {1:0,2:0,5:1}
+	check(stuck.exchange_next_door(o.id) and stuck.can_make_change() and stuck.till[1]==5, "Neighbor breaks a five")
+	check(not stuck.exchange_next_door(o.id), "Exchange cannot repeat")
+	var exact := fixture()
+	for n in 20:
+		exact.hour = n
+		exact.pending_order = exact._make_counter_order(exact.tables[0])
+		if exact.pending_order.tender == 3: break
+	check(exact.pending_order.tender == 3 and exact.submit_counter_order(exact.pending_order.id, {"cheap ale":3}, []).accepted and exact.gold==3, "Exact payment needs no change")
 	check(sim.stock == snapshot and sim.gold == 0 and sim.receipts.is_empty(), "Invalid attempts have no economic effect")
 	sim.advance_hour()
 	sim.process_next_table()
@@ -163,6 +179,17 @@ func run() -> void:
 	ui._apply({})
 	ui._select_table(4)
 	check(ui.selected_slot == 2 and ui.floor_view.assign_slot == 2, "Reused table stays locked to incoming group")
+	ui._start_night()
+	ui.sim = fixture()
+	ui.sim.till = {1:0,2:0,5:1}
+	ui._apply({})
+	ui.floor_view.finish_walk()
+	check(ui.neighbor.visible, "Impossible drawer opens event")
+	ui.neighbor.hide()
+	ui.neighbor.confirmed.emit()
+	check(ui.floor_view.trip == "neighbor", "Assigned server goes for change")
+	ui.floor_view.finish_walk()
+	check(ui.sim.can_make_change() and ui.sim.receipts.is_empty() and not ui.serve_button.disabled, "Same ticket resumes after exchange")
 	ui.queue_free()
 	await process_frame
 	print("Counter: %d checks, %d failures" % [checks, failures])

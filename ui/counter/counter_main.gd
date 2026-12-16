@@ -18,6 +18,9 @@ var wallet: Label
 var progress: ProgressBar
 var staff_cards: Dictionary = {}
 var shelf_buttons: Array[Button] = []
+var neighbor: AcceptDialog
+var errand := ""
+var reaction := ""
 var coin_buttons: Array[Button] = []
 var ticket: Label
 var host_portrait: TextureRect
@@ -239,8 +242,12 @@ func _build_ui() -> void:
 	var coins := HBoxContainer.new()
 	order_controls.add_child(coins)
 	for denomination in [1, 2, 5]:
-		var coin := button(coins, "●  %d" % denomination, _add_coin.bind(denomination))
-		coin.custom_minimum_size = Vector2(68, 46)
+		var coin := preload("res://ui/counter/coin_stack.gd").new()
+		coin.value = denomination
+		coins.add_child(coin)
+		coin.pressed.connect(_add_coin.bind(denomination))
+		coin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		coin.custom_minimum_size = Vector2(93, 84)
 		coin.add_theme_color_override("font_color", GOLD)
 		coin_buttons.append(coin)
 	button(coins, "Undo coin", _undo_coin)
@@ -279,8 +286,23 @@ func _build_ui() -> void:
 	restart_dialog.dialog_text = "Start a new night? This night's progress will be cleared."
 	restart_dialog.confirmed.connect(_start_night)
 	add_child(restart_dialog)
+	neighbor = AcceptDialog.new()
+	neighbor.title = "Small change needed"
+	neighbor.confirmed.connect(_send_next_door)
+	neighbor.canceled.connect(_send_next_door)
+	add_child(neighbor)
+
+func _send_next_door() -> void:
+	if sim.pending_order.is_empty() or floor_view.trip != "" or sim.can_make_change(): return
+	errand = order_id
+	change_coins.clear()
+	floor_view.walk(sim.pending_order.server, sim.pending_order.slot, "neighbor")
+	_refresh()
 
 func _start_night() -> void:
+	errand = ""
+	neighbor.hide()
+	reaction = ""
 	timer.stop()
 	floor_view.reset_people()
 	history_lines.clear()
@@ -324,7 +346,15 @@ func _apply(result: Dictionary) -> void:
 		timer.start()
 
 func _arrived() -> void:
+	if errand != "":
+		if sim.exchange_next_door(errand):
+			feedback.text = "%s is back with smaller coins." % sim.pending_order.server
+		errand = ""
 	_refresh()
+	if sim.phase == Simulation.Phase.AWAITING_ORDER and not sim.can_make_change():
+		neighbor.dialog_text = "The drawer cannot make exact change. %s can break a coin next door." % sim.pending_order.server
+		neighbor.ok_button_text = "Send %s next door" % sim.pending_order.server
+		neighbor.popup_centered()
 	if sim.phase == Simulation.Phase.PROCESSING: timer.start()
 
 func _record(text: String) -> void:
@@ -410,11 +440,14 @@ func _serve() -> void:
 		feedback.text = result.get("error", "Check the order.")
 		return
 	floor_view.walk(order.server, order.slot, "deliver" if sim.receipts.back().quantity > 0 else "refund")
+	var receipt: Dictionary = sim.receipts.back()
+	reaction = "" if receipt.sale == receipt.bill else result.phrasebook_updates.back().text
 	feedback.text = "Payment settled."
 	_apply(result)
 
 func _skip() -> void:
 	if sim.phase == Simulation.Phase.AWAITING_ORDER and floor_view.trip == "":
+		reaction = ""
 		floor_view.walk(sim.pending_order.server, sim.pending_order.slot, "refund")
 		_apply(sim.submit_counter_order(order_id, {}, [], true))
 
@@ -424,7 +457,7 @@ func _toggle_history() -> void:
 func _refresh_tray() -> void:
 	for i in coin_buttons.size():
 		var value: int = [1,2,5][i]
-		coin_buttons[i].text = "● %d   × %d" % [value, _remaining(value)]
+		coin_buttons[i].update_stack(_remaining(value))
 		coin_buttons[i].disabled = sim.pending_order.is_empty() or _remaining(value) <= 0 or _change_total() + value > sim.pending_order.tender
 	tray_art.items = tray
 	tray_art.coins = change_coins
@@ -440,7 +473,7 @@ func _refresh_tray() -> void:
 
 func _refresh() -> void:
 	clock.text = "%s  /  %d of 8 hours" % [sim._format_time(sim.hour), sim.hour]
-	wallet.text = "   Sales %d   |   Till  1×%d   2×%d   5×%d" % [sim.gold, sim.till[1], sim.till[2], sim.till[5]]
+	wallet.text = "    Sales %d    ·    Drawer %d" % [sim.gold, sim.till[1]+2*sim.till[2]+5*sim.till[5]]
 	wallet.add_theme_font_size_override("font_size", 16)
 	progress.value = sim.hour
 	var active: bool = sim.phase == Simulation.Phase.AWAITING_ORDER and floor_view.trip == ""
@@ -482,13 +515,13 @@ func _refresh() -> void:
 		shelf_buttons[i].text = "%s\n%d g\n%d left" % [SHORT_NAMES[i], GameConfig.LIQUOR_PRICES[PRODUCTS[i]], amount]
 	if active:
 		if not sim.can_make_change():
-			feedback.text = "No exact change in the drawer. Return payment to decline."
+			feedback.text = "Small change needed next door."
 			serve_button.disabled = true
 		var o := sim.pending_order
 		host_portrait.texture = PORTRAITS.get(o["server"])
 		host_name.text = "%s · Table %d" % [o["server"], o["slot"]]
 		var available := mini(o["quantity"], sim.stock.get(o["stock_key"], 0))
-		ticket.text = "ORDER  %02d\n%d × %s   @ %d gold\nBill: %d   ·   Payment received: %d\nCoins received:  1×%d   2×%d   5×%d" % [sim.receipts.size() + 1, o["quantity"], o["product"].capitalize(), o["unit_price"], available * o["unit_price"], o["tender"], o.payment[1], o.payment[2], o.payment[5]]
+		ticket.text = "ORDER  %02d\n%d × %s   @ %d gold\nBill: %d   ·   Payment received: %d\n%d copper   ·   %d silver   ·   %d gold coins" % [sim.receipts.size() + 1, o["quantity"], o["product"].capitalize(), o["unit_price"], available * o["unit_price"], o["tender"], o.payment[1], o.payment[2], o.payment[5]]
 		if available < o["quantity"]:
 			ticket.text += "\nShort stock: supply %d; refund the rest." % available
 	else:
@@ -515,7 +548,9 @@ func _refresh() -> void:
 	if floor_view.trip != "":
 		host_portrait.texture = PORTRAITS.get(floor_view.courier)
 		host_name.text = "%s · Table %d" % [floor_view.courier, floor_view.destination]
-		ticket.text = {"collect":"Bringing the order to the bar…", "deliver":"Carrying the tray back…", "refund":"Returning payment…"}[floor_view.trip]
+		ticket.text = {"neighbor":"Getting change next door…", "collect":"Bringing the order to the bar…", "deliver":"Carrying the tray back…", "refund":"Returning payment…"}[floor_view.trip]
+		if floor_view.trip == "deliver" and reaction != "":
+			ticket.text += "\n" + reaction
 		prompt.text = ticket.text
 	summary.visible = sim.phase == Simulation.Phase.CLOSED
 	if summary.visible:
@@ -524,7 +559,7 @@ func _refresh() -> void:
 	_refresh_tray()
 
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or restart_dialog.visible: return
+	if not event is InputEventKey or not event.pressed or event.echo or restart_dialog.visible or neighbor.visible: return
 	if event.keycode >= KEY_1 and event.keycode <= KEY_5:
 		_add_product(PRODUCTS[event.keycode - KEY_1])
 	elif event.keycode == KEY_Q: _add_coin(1)

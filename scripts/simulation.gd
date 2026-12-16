@@ -154,11 +154,11 @@ func process_next_table() -> Dictionary:
 		return _resolve_table_service(table)
 	return _finish_hour()
 
-func _resolve_table_service(table: Dictionary, supplied: int = -1) -> Dictionary:
+func _resolve_table_service(table: Dictionary, supplied: int = -1, difference: int = 0) -> Dictionary:
 	var before_satisfaction = table["satisfaction"]
 	var before_rowdiness = table["rowdiness"]
 	_apply_unserved_penalties_for_table(table)
-	_update_table_rowdiness_for_table(table, supplied)
+	_update_table_rowdiness_for_table(table, supplied, difference)
 	var event_id = _roll_event_for_table(table)
 	var event_text = ""
 	if event_id != "":
@@ -479,7 +479,7 @@ func _update_staff_after_hour() -> Array:
 	return logs
 
 
-func _update_table_rowdiness_for_table(table: Dictionary, supplied: int = -1) -> void:
+func _update_table_rowdiness_for_table(table: Dictionary, supplied: int = -1, difference: int = 0) -> void:
 	# Update rowdiness for a single table based on:
 	# 1. Race modifier (orcs rowdiest, then dwarves, etc.)
 	# 2. Drunkenness (consumption over time)
@@ -520,7 +520,7 @@ func _update_table_rowdiness_for_table(table: Dictionary, supplied: int = -1) ->
 		# Calculate and add upfront payment for this consumption
 		var base_price = GameConfig.LIQUOR_PRICES.get(liquor_pref, 1)
 		var upfront_payment = actual_consumption * base_price
-		gold += upfront_payment
+		gold += upfront_payment + difference
 		gold_changed.emit(gold)
 
 		# Check if we ran out
@@ -538,6 +538,9 @@ func _update_table_rowdiness_for_table(table: Dictionary, supplied: int = -1) ->
 	if not table.get("is_unserved", false) and actual_consumption == pints_per_hour:
 		table["satisfaction"] += GameConfig.ROUTINE_SERVICE_SATISFACTION
 
+	if actual_consumption == 0 and difference != 0:
+		gold += difference
+		gold_changed.emit(gold)
 	# Store hourly consumption for phrasebook
 	table["hourly_consumption"] = actual_consumption
 	table["consumption"] = consumption
@@ -1047,6 +1050,10 @@ func _make_counter_order(table: Dictionary) -> Dictionary:
 	match (table.visit_id + hour) % 3:
 		0: payment = {1: 1, 2: 2, 5: payment[5] - 1}
 		2: payment = {1: 3, 2: 1, 5: payment[5] - 1}
+	# Independent of event rolls; roughly one in four tickets.
+	if hash("%s:%s:%s" % [rng.seed, hour, table.visit_id]) % 4 == 0:
+		tender = bill
+		payment = {1: bill % 5 % 2, 2: int((bill % 5) / 2), 5: int(bill / 5)}
 	return {"id": "%d:%d:%d" % [night_serial, hour, table["visit_id"]],
 		"visit_id": table["visit_id"], "slot": table["id"], "server": table["active_wench"],
 		"product": product, "stock_key": _liquor_key_from_preference(product),
@@ -1084,17 +1091,28 @@ func submit_counter_order(order_id: String, tray: Dictionary, coins: Array, skip
 				return _counter_error("Return the extra drinks to the shelf first.")
 		if tray.get(order["product"], 0) != delivered:
 			return _counter_error("Prepare %d × %s for this order." % [delivered, order["product"]])
-		if change != order["tender"] - delivered * order["unit_price"]:
-			return _counter_error("The change does not match the amount supplied.")
+		if not can_make_change():
+			return _counter_error("Send for change first.")
+		if change > order.tender:
+			return _counter_error("You cannot return more than the payment.")
 	var sale: int = delivered * order["unit_price"]
+	if skip: change = order.tender
+	var net: int = order.tender - change
+	var difference := net - sale
+	if difference > 0:
+		table.satisfaction -= 2
+		table.rowdiness += 3.0
 	till = balance
 	receipts.append({"received": order.payment, "returned": returned, "order_id": order_id, "visit_id": order["visit_id"], "quantity": delivered,
-		"sale": sale, "tender": order["tender"], "change": order["tender"] - sale, "skipped": skip})
+		"bill": sale, "sale": net, "tender": order.tender, "change": change, "skipped": skip})
 	pending_order.clear()
 	phase = Phase.PROCESSING
-	var result := _resolve_table_service(table, delivered)
+	var result := _resolve_table_service(table, delivered, difference)
+	if difference != 0:
+		var reaction := "Table %d: short by %d! Angry guests · satisfaction −2, rowdiness +3." % [order.slot,difference] if difference > 0 else "Table %d pockets %d extra." % [order.slot,-difference]
+		result.phrasebook_updates.append({"text":reaction})
 	result["accepted"] = true
-	result["log_lines"].append("Table %d: %d items delivered · %d received · %d returned · %d sale." % [order["slot"], delivered, order["tender"], order["tender"] - sale, sale])
+	result["log_lines"].append("Table %d: %d items delivered · %d received · %d returned · %d sale." % [order["slot"], delivered, order["tender"], change, net])
 	return result
 
 func _counter_error(message: String) -> Dictionary:
@@ -1112,4 +1130,17 @@ func can_make_change() -> bool:
 		var rest := due - 5*fives
 		var twos := mini(int(rest / 2), till[2] + o.payment[2])
 		if rest - 2*twos <= till[1] + o.payment[1]: return true
+	return false
+
+
+func exchange_next_door(id: String) -> bool:
+	if phase != Phase.AWAITING_ORDER or pending_order.id != id or can_make_change():
+		return false
+	# Break the fewest large coins needed, retaining ownership on refunds.
+	for denomination in [5, 2]:
+		for purse in [till, pending_order.payment]:
+			while purse[denomination] > 0:
+				purse[denomination] -= 1
+				purse[1] += denomination
+				if can_make_change(): return true
 	return false
