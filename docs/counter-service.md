@@ -88,3 +88,9 @@ Before advancing the hour or while assigning arrivals, look for the orange exhau
 
 - [ ] Give copper, silver and gold distinct metallic pickup and payout sounds; soften overlapping sounds on Collect all.
 - [ ] Animate incoming coins landing on the corresponding drawer stacks, with a short bounce. Reverse the motion for change and undo. Keep the ledger independent of animation timing.
+
+## Staff specialties and tense tables
+
+Lysa, Mimi and Brakka start with 5, 7 and 9 stamina respectively. Hover a roster or counter portrait to inspect charm, service, stamina, assignments and tips. Select a table for its current event chance.
+
+From 10 to below 15 rowdiness, a staffed table offers Talk them down. Chance in percent is 10 + 10 × charm + 5 × satisfaction (satisfaction capped at ±4, final chance 10–95%). Success removes 4 rowdiness; failure costs 1 satisfaction. At 15 removal takes precedence. No stock is consumed by talking.

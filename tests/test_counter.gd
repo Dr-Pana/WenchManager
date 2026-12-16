@@ -232,7 +232,7 @@ func run() -> void:
 	check(w.stamina == 1 and ui.sim.stock.cheap_ale == drinks-1, "One drink per server")
 	ui._start_night()
 	w = ui.sim.wenches[0]
-	w.stamina = 2
+	w.stamina = 4
 	ui.sim.stock.cheap_ale = 0
 	check(ui.sim.house_drink_gain(w)==0, "Empty stock blocks drinks")
 	ui.sim.stock.cheap_ale = drinks
@@ -243,7 +243,32 @@ func run() -> void:
 	check(ui.sim.house_drink_gain(w)==0, "Cannot consume stock during settlement")
 	ui.sim.phase = Simulation.Phase.AWAITING_ASSIGNMENT
 	ui.sim.give_house_drink("Lysa",ui.sim.night_serial)
-	check(w.stamina==3 and ui.sim.phase==Simulation.Phase.AWAITING_ASSIGNMENT, "New night resets allowance and caps gain during assignment")
+	check(w.stamina==5 and ui.sim.phase==Simulation.Phase.AWAITING_ASSIGNMENT, "New night resets allowance and caps gain during assignment")
+	ui._start_night()
+	check(ui.staff_cards.Lysa.button.tooltip_text.contains("Charm 7") and ui.staff_cards.Mimi.button.tooltip_text.contains("Service 8"), "Staff tooltips expose their specialties")
+	var wins := 0
+	for n in 30:
+		var trial := fixture()
+		var group: Dictionary = trial.tables[0]
+		group.rowdiness = 10.0
+		group.satisfaction = 0
+		check(trial.calm_percent(group)==40,"Brakka neutral chance")
+		group.active_wench = "Lysa"
+		group.satisfaction = 2
+		check(trial.calm_percent(group)==90,"Charm and mood affect odds")
+		group.active_wench = "Brakka"
+		group.satisfaction = 0
+		trial.rng.seed = n
+		settle(trial)
+		if trial.pending_choices.is_empty() or trial.pending_choices[0].action != "calm": continue
+		var before: float = group.rowdiness
+		var mood: int = group.satisfaction
+		var key: String = trial.pending_choices[0].id
+		trial.apply_choice(key)
+		trial.apply_choice(key)
+		if group.rowdiness < before: wins += 1
+		check((group.rowdiness == before-4 and group.satisfaction == mood) or (group.rowdiness == before and group.satisfaction == mood-1), "Talk resolves only once")
+	check(wins>0 and wins<30, "Both outcomes exercised")
 	ui.queue_free()
 	await process_frame
 	print("Counter: %d checks, %d failures" % [checks, failures])
