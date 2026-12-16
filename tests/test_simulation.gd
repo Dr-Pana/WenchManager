@@ -138,7 +138,7 @@ func _test_staff_recovery() -> void:
 	add_visit(sim, 2)
 	sim.hour_workloads = {"Brakka": 2}
 	sim._update_staff_after_hour()
-	check(sim.wenches[1]["stamina"] == 6, "Two-table workload drains two stamina once")
+	check(sim.wenches[1]["stamina"] == 7, "Two-table workload drains two stamina once")
 	sim.wenches[1]["stamina"] = 1
 	sim._update_staff_after_hour()
 	check(sim.wenches[1]["stamina"] == 0 and sim.wenches[1]["current_state"] == "exhausted", "Exhaustion clamps stamina and changes state")
@@ -148,7 +148,7 @@ func _test_staff_recovery() -> void:
 		sim._update_staff_after_hour()
 		check(sim.wenches[1]["current_state"] == "exhausted", "Recovery waits full duration")
 	sim._update_staff_after_hour()
-	check(sim.wenches[1]["current_state"] == "serving" and sim.wenches[1]["stamina"] == 8, "Recovery restores availability and stamina")
+	check(sim.wenches[1]["current_state"] == "serving" and sim.wenches[1]["stamina"] == 9, "Recovery restores availability and stamina")
 	for w in sim.wenches:
 		w["current_state"] = "exhausted"
 	sim._refresh_coverage()

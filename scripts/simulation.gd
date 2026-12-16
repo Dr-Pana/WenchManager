@@ -176,9 +176,18 @@ func _resolve_table_service(table: Dictionary, supplied: int = -1, difference: i
 	elif table["rowdiness"] >= GameConfig.ROWDINESS_DANGEROUS:
 		updates.append({"text": "[color=orange]%s needs your attention.[/color]" % table["label"]})
 		pending_choices = [_choice("free_round", "Free round on the house", table), _choice("bouncer", "Step in personally", table), _choice("ignore", "Ignore", table)]
+		var odds := calm_percent(table)
+		if odds > 0:
+			var offer := "%s: Talk them down · %d%%" % [table.active_wench, odds]
+			pending_choices.insert(0, _choice("calm", offer, table))
 	if has_pending_choices():
 		phase = Phase.AWAITING_CHOICE
 	return _result([], updates)
+
+func calm_percent(table: Dictionary) -> int:
+	var w = _wench_for_table(table)
+	if table.is_unserved or w == null or w.current_state != "serving": return 0
+	return clampi(10 + 10 * w.charm + 5 * clampi(table.satisfaction, -4, 4), 10, 95)
 
 func apply_choice(choice_id: String) -> Dictionary:
 	if phase != Phase.AWAITING_CHOICE:
@@ -197,6 +206,15 @@ func apply_choice(choice_id: String) -> Dictionary:
 	var before_satisfaction: int = table["satisfaction"]
 	var before_rowdiness: float = table["rowdiness"]
 	match selected["action"]:
+		"calm":
+			var odds := calm_percent(table)
+			if odds == 0: return _result()
+			if rng.randi_range(1,100) <= odds:
+				table.rowdiness = maxf(0.0, table.rowdiness - 4.0)
+				logs.append("%s calms %s. Rowdiness −4." % [table.active_wench, table.label])
+			else:
+				table.satisfaction -= 1
+				logs.append("%s brushes off %s. Satisfaction −1; rowdiness unchanged." % [table.label, table.active_wench])
 		"bounce":
 			logs.append("%s is cleared; its tips are forfeited." % table["label"])
 			_archive_visit(table, "bounced")
@@ -883,9 +901,9 @@ func _append_stock_report(logs: Array) -> void:
 
 func _init_wenches():
 	wenches.clear()
-	wenches.append(_make_wench("Lysa", 7, 4, 3, [], "elf"))
-	wenches.append(_make_wench("Brakka", 3, 5, 8, [], "human"))
-	wenches.append(_make_wench("Mimi", 5, 8, 5, [], "tiefling"))
+	wenches.append(_make_wench("Lysa", 7, 4, 5, [], "elf"))
+	wenches.append(_make_wench("Brakka", 3, 5, 9, [], "human"))
+	wenches.append(_make_wench("Mimi", 5, 8, 7, [], "tiefling"))
 
 
 func _make_wench(name, charm, service, stamina, assigned_tables, race = "human"):

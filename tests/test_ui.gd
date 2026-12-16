@@ -65,7 +65,7 @@ func run() -> void:
 	check(ui.staff_labels["Mimi"].text.contains("Tables: 1"), "Live staff assignment text updates")
 	ui.sim.wenches[2]["stamina"] = 2
 	ui._refresh_dashboard()
-	check(ui.staff_labels["Mimi"].text.contains("Stamina: 2/5"), "Stamina indicator updates without narration")
+	check(ui.staff_labels["Mimi"].text.contains("Stamina: 2/7"), "Stamina indicator updates without narration")
 	check(ui.table_labels[0].text.contains("Guests: 1") and ui.overview_label.text.contains("Occupied: 1/6"), "Table and overview occupancy update")
 	check(ui.sim.wenches[2]["assigned_tables"] == [1], "Dashboard and staff assignments agree")
 	# Reproduce the recovered Table 2 indicator/assignment report.

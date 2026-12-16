@@ -553,6 +553,7 @@ func _refresh() -> void:
 	table_detail.text = "Table %d · Empty. Click a table to inspect it." % selected_slot
 	if not selected.is_empty():
 		table_detail.text = "Table %d  ·  %s\n%s  ·  Satisfaction %+d  ·  Rowdiness %.1f / 15" % [selected_slot, selected["description"], selected["active_wench"] if not selected["is_unserved"] else "Unserved", selected["satisfaction"], selected["rowdiness"]]
+		table_detail.text += "\nEvent chance %.0f%% · Intervention at 10 · Cleared at 15" % (selected.event_chance*100)
 	floor_view.tables = sim.tables
 	floor_view.sync_people(sim.wenches)
 	floor_view.selected_slot = selected_slot
@@ -570,6 +571,7 @@ func _refresh() -> void:
 		card["bar"].max_value = w["max_stamina"]
 		card["bar"].value = w["stamina"]
 		card["detail"].text = "%d / %d stamina\n%s" % [w["stamina"], w["max_stamina"], "Resting · %dh" % w["recovery_hours"] if w["current_state"] == "exhausted" else "%d tables · %d tips" % [w["assigned_tables"].size(), w["tips_earned"]]]
+		card.button.tooltip_text = "%s · %s\nCharm %d · Service %d\nStamina %d/%d · %d tables · %d tips\nCharm helps calm guests. Service helps with refills and spills." % [w.name, str(w.race).capitalize(), w.charm, w.service, w.stamina, w.max_stamina, w.assigned_tables.size(), w.tips_earned]
 		var drink: Button = card.drink
 		var gain := sim.house_drink_gain(w)
 		drink.disabled = gain == 0
@@ -606,6 +608,19 @@ func _refresh() -> void:
 	if sim.has_pending_table_assignment():
 		host_name.text = "New at Table %02d" % selected_slot
 		ticket.text = "%s\nChoose a staff portrait for this group." % selected.description
+	host_portrait.tooltip_text = ""
+	for staff_name in staff_cards:
+		if host_portrait.texture == PORTRAITS[staff_name]:
+			host_portrait.tooltip_text = staff_cards[staff_name].button.tooltip_text
+	if sim.has_pending_choices() and floor_view.trip == "":
+		var target := sim._find_visit(sim.pending_choices[0].visit_id)
+		host_name.text = "%s · %.1f rowdiness" % [target.label, target.rowdiness]
+		ticket.text = "Table cleared · tips forfeited" if target.rowdiness >= GameConfig.ROWDINESS_FISTFIGHT else "Satisfaction %+d · Cleared at 15 rowdiness" % target.satisfaction
+		if sim.pending_choices[0].action == "calm":
+			var server: Dictionary = sim._wench_for_table(target)
+			host_portrait.texture = PORTRAITS[server.name]
+			host_portrait.tooltip_text = staff_cards[server.name].button.tooltip_text
+			ticket.text += "\nCharm %d · Mood modifier %+d points\nSuccess: −4 rowdiness. Failure: −1 satisfaction." % [server.charm, 5 * clampi(target.satisfaction,-4,4)]
 	for child in choices.get_children():
 		choices.remove_child(child)
 		child.queue_free()
