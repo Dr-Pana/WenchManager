@@ -163,6 +163,7 @@ func _build_ui() -> void:
 	floor_view.portraits = PORTRAITS
 	floor_view.table_selected.connect(_select_table)
 	room.add_child(floor_view)
+	floor_view.arrived.connect(_arrived)
 	table_detail = label(room, "", 15)
 	table_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label(left, "YOUR STAFF   /   Select a portrait to assign", 13, GOLD)
@@ -263,6 +264,12 @@ func _build_ui() -> void:
 	prompt = label(footer, "", 16)
 	prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	prompt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var speed := CheckButton.new()
+	speed.text = "Fast walks"
+	speed.toggled.connect(func(enabled):
+		floor_view.fast = enabled
+		if enabled: floor_view.finish_walk())
+	footer.add_child(speed)
 	serve_button.reparent(footer)
 	serve_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	next_button = button(footer, "Open the doors  →", _next_hour)
@@ -274,6 +281,7 @@ func _build_ui() -> void:
 
 func _start_night() -> void:
 	timer.stop()
+	floor_view.reset_people()
 	history_lines.clear()
 	latest_text = ""
 	tray.clear()
@@ -299,6 +307,9 @@ func _apply(result: Dictionary) -> void:
 		selected_slot = sim.pending_table_assignments[0]["id"]
 	if not sim.pending_order.is_empty() and order_id != sim.pending_order["id"]:
 		order_id = sim.pending_order["id"]
+		floor_view.tables = sim.tables
+		floor_view.sync_people(sim.wenches)
+		floor_view.walk(sim.pending_order.server, sim.pending_order.slot, "collect")
 		selected_slot = sim.pending_order["slot"]
 		tray.clear()
 		change_coins.clear()
@@ -308,8 +319,12 @@ func _apply(result: Dictionary) -> void:
 		tray.clear()
 		change_coins.clear()
 	_refresh()
-	if sim.phase in [Simulation.Phase.ADMITTING, Simulation.Phase.PROCESSING]:
+	if floor_view.trip == "" and sim.phase in [Simulation.Phase.ADMITTING, Simulation.Phase.PROCESSING]:
 		timer.start()
+
+func _arrived() -> void:
+	_refresh()
+	if sim.phase == Simulation.Phase.PROCESSING: timer.start()
 
 func _record(text: String) -> void:
 	if text.is_empty(): return
@@ -342,7 +357,7 @@ func _assign(staff_name: String) -> void:
 				return
 
 func _add_product(product: String) -> void:
-	if sim.phase != Simulation.Phase.AWAITING_ORDER: return
+	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "": return
 	var available: int = sim.stock.get(sim._liquor_key_from_preference(product), 0)
 	if tray.get(product, 0) < available and _tray_count() < 24:
 		tray[product] = tray.get(product, 0) + 1
@@ -359,7 +374,7 @@ func _tray_count() -> int:
 	return total
 
 func _add_coin(value: int) -> void:
-	if sim.phase != Simulation.Phase.AWAITING_ORDER: return
+	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "": return
 	if _change_total() + value <= sim.pending_order["tender"]:
 		change_coins.append(value)
 	_refresh_tray()
@@ -379,16 +394,19 @@ func _clear_tray() -> void:
 	_refresh_tray()
 
 func _serve() -> void:
-	if sim.phase != Simulation.Phase.AWAITING_ORDER: return
+	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "": return
+	var order := sim.pending_order.duplicate()
 	var result := sim.submit_counter_order(order_id, tray, _change_total())
 	if not result.get("accepted", false):
 		feedback.text = result.get("error", "Check the order.")
 		return
-	feedback.text = "Order delivered. Payment settled."
+	floor_view.walk(order.server, order.slot, "deliver" if sim.receipts.back().quantity > 0 else "refund")
+	feedback.text = "Payment settled."
 	_apply(result)
 
 func _skip() -> void:
-	if sim.phase == Simulation.Phase.AWAITING_ORDER:
+	if sim.phase == Simulation.Phase.AWAITING_ORDER and floor_view.trip == "":
+		floor_view.walk(sim.pending_order.server, sim.pending_order.slot, "refund")
 		_apply(sim.submit_counter_order(order_id, {}, 0, true))
 
 func _toggle_history() -> void:
@@ -411,7 +429,7 @@ func _refresh() -> void:
 	clock.text = "%s  /  %d of 8 hours" % [sim._format_time(sim.hour), sim.hour]
 	wallet.text = "   SALES  %d" % sim.gold
 	progress.value = sim.hour
-	var active := sim.phase == Simulation.Phase.AWAITING_ORDER
+	var active: bool = sim.phase == Simulation.Phase.AWAITING_ORDER and floor_view.trip == ""
 	next_button.disabled = sim.phase != Simulation.Phase.BETWEEN_HOURS
 	next_button.text = "Open the doors  →" if sim.hour == 0 else "Next hour  →"
 	order_controls.visible = active
@@ -428,6 +446,7 @@ func _refresh() -> void:
 	if not selected.is_empty():
 		table_detail.text = "Table %d  ·  %s\n%s  ·  Satisfaction %+d  ·  Rowdiness %.1f / 15" % [selected_slot, selected["description"], selected["active_wench"] if not selected["is_unserved"] else "Unserved", selected["satisfaction"], selected["rowdiness"]]
 	floor_view.tables = sim.tables
+	floor_view.sync_people(sim.wenches)
 	floor_view.selected_slot = selected_slot
 	floor_view.attention_slot = sim.pending_order.get("slot", -1)
 	if sim.has_pending_table_assignment(): floor_view.attention_slot = sim.pending_table_assignments[0]["id"]
@@ -458,6 +477,8 @@ func _refresh() -> void:
 	for child in choices.get_children():
 		choices.remove_child(child)
 		child.queue_free()
+	choices.visible = floor_view.trip == ""
+	decision_title.visible = choices.visible and sim.has_pending_choices()
 	for choice in sim.pending_choices:
 		button(choices, choice["text"], func(): _apply(sim.apply_choice(choice["id"])))
 	match sim.phase:
@@ -467,6 +488,11 @@ func _refresh() -> void:
 		Simulation.Phase.AWAITING_CHOICE: prompt.text = "A table needs your decision at the counter."
 		Simulation.Phase.CLOSED: prompt.text = "Doors closed. Your night's results are at the counter."
 		_: prompt.text = "Service in progress…"
+	if floor_view.trip != "":
+		host_portrait.texture = PORTRAITS.get(floor_view.courier)
+		host_name.text = "%s · Table %d" % [floor_view.courier, floor_view.destination]
+		ticket.text = {"collect":"Bringing the order to the bar…", "deliver":"Carrying the tray back…", "refund":"Returning payment…"}[floor_view.trip]
+		prompt.text = ticket.text
 	summary.visible = sim.phase == Simulation.Phase.CLOSED
 	if summary.visible:
 		var s := sim.get_night_summary()
