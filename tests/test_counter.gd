@@ -214,6 +214,36 @@ func run() -> void:
 	check(ui.uncollected.size()==2 and ui._remaining(2)==13, "Same coin cannot be taken twice")
 	ui._take_all()
 	check(ui._remaining(2)==14 and ui._remaining(1)==17 and ui.order_controls.visible, "Collect all stages only remaining coins")
+	ui._start_night()
+	var w: Dictionary = ui.sim.wenches[0]
+	var drinks: int = ui.sim.stock.cheap_ale
+	var ale: Button = ui.staff_cards.Lysa.drink
+	ui.sim.give_house_drink("Lysa", ui.sim.night_serial)
+	check(ale.disabled and ui.sim.stock.cheap_ale == drinks, "No stock wasted at full stamina")
+	w.stamina = 1
+	w.assigned_tables = [1]
+	ui._refresh()
+	check(ui.staff_cards.Lysa.detail.text.contains("Exhaustion risk"), "Warn on last stamina point")
+	ale.pressed.emit()
+	check(w.stamina == 3 and w.assigned_tables == [1] and ui.sim.stock.cheap_ale == drinks-1, "Drink restores stamina without losing assignment")
+	check(ale.disabled and ui.sim.gold == 0 and ui.sim.receipts.is_empty() and ui.sim.hour == 0, "House ale is not a sale or turn")
+	w.stamina = 1
+	ui.sim.give_house_drink("Lysa", ui.sim.night_serial)
+	check(w.stamina == 1 and ui.sim.stock.cheap_ale == drinks-1, "One drink per server")
+	ui._start_night()
+	w = ui.sim.wenches[0]
+	w.stamina = 2
+	ui.sim.stock.cheap_ale = 0
+	check(ui.sim.house_drink_gain(w)==0, "Empty stock blocks drinks")
+	ui.sim.stock.cheap_ale = drinks
+	w.current_state = "exhausted"
+	check(ui.sim.house_drink_gain(w)==0, "Rest cannot be skipped")
+	w.current_state = "serving"
+	ui.sim.phase = Simulation.Phase.AWAITING_ORDER
+	check(ui.sim.house_drink_gain(w)==0, "Cannot consume stock during settlement")
+	ui.sim.phase = Simulation.Phase.AWAITING_ASSIGNMENT
+	ui.sim.give_house_drink("Lysa",ui.sim.night_serial)
+	check(w.stamina==3 and ui.sim.phase==Simulation.Phase.AWAITING_ASSIGNMENT, "New night resets allowance and caps gain during assignment")
 	ui.queue_free()
 	await process_frame
 	print("Counter: %d checks, %d failures" % [checks, failures])
