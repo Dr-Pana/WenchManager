@@ -7,7 +7,7 @@ The original `Main.tscn` dashboard can still be run with F6 as a legacy comparis
 The reference viewport is 1440 × 960 and scales with the window.
 
 1. Open the doors. Each new group highlights its table. Click a staff portrait to assign it.
-2. During service, the assigned server appears at the counter with an order and payment.
+2. During service, the assigned server appears at the counter with an order and payment. Click each coin on the mat or use Collect all (Space). Pickup stages funds for change; settlement posts the sale.
 3. Click bottle controls to place individual servings in the tray. Click a mug to return it.
 4. Count out 1-, 2- or 5-gold coins. The ticket shows the bill and payment; calculate change yourself.
 5. **Serve & settle** commits the transaction and resumes service. Wrong items
@@ -31,7 +31,7 @@ it. The legacy automated path stays available for comparisons and regression che
 `AWAITING_ORDER` is a genuine simulation phase: advancing time, another table, or a
 choice cannot bypass a pending order. Order IDs include night, hour and unique visit ID.
 
-Demand uses the existing hourly quantity and price rules. Roughly a quarter of payments match the original bill. The remaining groups pay a rounded amount plus five. Short change gives −2 satisfaction and +3 rowdiness; excess change is pocketed. Sales reflect cash kept. Start each night with 16 singles, 12 twos and 6 fives (70 gold). The header shows settled value. Coin buttons include incoming tender and exclude staged change. Settlement records both coin mixes. If no exact combination exists, the server can break coins next door without losing the order. Copper, silver and gold are worth 1, 2 and 5; stacks show up to ten layers with exact counts underneath.
+Demand uses the existing hourly quantity and price rules. Roughly a quarter of groups choose exact denominations. Others use just enough gold coins to cover the bill, including exact multiples of five. A bill of nine receives nine or ten. Short change gives −2 satisfaction and +3 rowdiness; excess change is pocketed. Sales reflect cash kept. Start each night with 16 singles, 12 twos and 6 fives (70 gold). The header shows settled value. Coin buttons include incoming tender and exclude staged change. Settlement records both coin mixes. If no exact combination exists, the server can break coins next door without losing the order. Copper, silver and gold are worth 1, 2 and 5; stacks show up to ten layers with exact counts underneath.
 
 The tray is a reversible preview. Only accepted settlement deducts stock, credits sales,
 updates consumption and satisfaction, resolves the table's event, and writes a receipt.
