@@ -190,7 +190,9 @@ func _build_ui() -> void:
 		stamina.show_percentage = false
 		card.add_child(stamina)
 		var detail := label(card, "", 13, MUTED)
-		staff_cards[staff_name] = {"button": portrait_button, "bar": stamina, "detail": detail}
+		var drink := button(card, "House ale", _give_drink.bind(staff_name))
+		drink.add_theme_font_size_override("font_size", 14)
+		staff_cards[staff_name] = {"drink": drink, "button": portrait_button, "bar": stamina, "detail": detail}
 	var events := panel(left)
 	label(events, "LATEST EVENT", 12, GOLD)
 	latest = RichTextLabel.new()
@@ -433,6 +435,14 @@ func _select_table(slot: int) -> void:
 	selected_slot = slot
 	_refresh()
 
+func _give_drink(staff_name: String) -> void:
+	var result := sim.give_house_drink(staff_name, sim.night_serial)
+	if result.log_lines.is_empty(): return
+	_apply(result)
+	var bar: ProgressBar = staff_cards[staff_name].bar
+	bar.modulate = Color(1.6, 2.0, 1.3)
+	bar.create_tween().tween_property(bar, "modulate", Color.WHITE, .55)
+
 func _assign(staff_name: String) -> void:
 	if sim.has_pending_table_assignment():
 		_apply(sim.assign_wench_to_pending_table(staff_name, sim.pending_table_assignments[0]["visit_id"], sim.night_serial))
@@ -560,6 +570,17 @@ func _refresh() -> void:
 		card["bar"].max_value = w["max_stamina"]
 		card["bar"].value = w["stamina"]
 		card["detail"].text = "%d / %d stamina\n%s" % [w["stamina"], w["max_stamina"], "Resting · %dh" % w["recovery_hours"] if w["current_state"] == "exhausted" else "%d tables · %d tips" % [w["assigned_tables"].size(), w["tips_earned"]]]
+		var drink: Button = card.drink
+		var gain := sim.house_drink_gain(w)
+		drink.disabled = gain == 0
+		drink.text = "House ale  +%d" % gain if gain else "House ale"
+		drink.tooltip_text = "Costs 1 cheap ale (%d left). Once per night, before service." % sim.stock.cheap_ale
+		if w.house_drink_used: drink.text = "Ale used"
+		elif sim.stock.cheap_ale == 0: drink.text = "Out of ale"
+		elif w.stamina == w.max_stamina: drink.text = "Full stamina"
+		var risk: bool = w.current_state == "serving" and sim.phase in [Simulation.Phase.BETWEEN_HOURS, Simulation.Phase.AWAITING_ASSIGNMENT] and sim.workload_drain(w.assigned_tables.size()) >= w.stamina
+		card.detail.add_theme_color_override("font_color", Color("ffac82") if risk else MUTED)
+		if risk: card.detail.text += "\nExhaustion risk"
 		card["button"].disabled = w["current_state"] != "serving" or not (sim.has_pending_table_assignment() or sim.phase == Simulation.Phase.BETWEEN_HOURS and not selected.is_empty())
 	for i in PRODUCTS.size():
 		var amount: int = sim.stock.get(sim._liquor_key_from_preference(PRODUCTS[i]), 0)

@@ -456,6 +456,28 @@ func _update_table_event_chance(table: Dictionary) -> void:
 
 # --- INTERNAL SYSTEMS ----------------------------------------------------
 
+func workload_drain(count: int) -> int:
+	if count <= 0: return 0
+	return GameConfig.BASE_STAMINA_DRAIN + (count - 1) * GameConfig.OVERWORK_STAMINA_DRAIN_PER_TABLE
+
+func house_drink_gain(w: Dictionary) -> int:
+	if phase not in [Phase.BETWEEN_HOURS, Phase.AWAITING_ASSIGNMENT]: return 0
+	if w.current_state != "serving" or w.house_drink_used or stock.get("cheap_ale", 0) < 1: return 0
+	return clampi(w.max_stamina - w.stamina, 0, GameConfig.HOUSE_DRINK_STAMINA)
+
+func give_house_drink(staff_name: String, expected_night: int) -> Dictionary:
+	if expected_night != night_serial: return _result()
+	for w in wenches:
+		if w.name != staff_name: continue
+		var gain := house_drink_gain(w)
+		if gain == 0: return _result()
+		w.stamina += gain
+		w.house_drink_used = true
+		stock.cheap_ale -= 1
+		liquor_stock_changed.emit(stock)
+		return _result(["%s takes a house ale. +%d stamina · %d cheap ale left." % [staff_name, gain, stock.cheap_ale]])
+	return _result()
+
 func _update_staff_after_hour() -> Array:
 	var logs = []
 	for w in wenches:
@@ -470,7 +492,7 @@ func _update_staff_after_hour() -> Array:
 		if count == 0:
 			w["stamina"] = min(w["max_stamina"], w["stamina"] + GameConfig.IDLE_STAMINA_RECOVERY)
 			continue
-		var drain = GameConfig.BASE_STAMINA_DRAIN + (count - 1) * GameConfig.OVERWORK_STAMINA_DRAIN_PER_TABLE
+		var drain := workload_drain(count)
 		w["stamina"] = max(0, w["stamina"] - drain)
 		if w["stamina"] == 0:
 			w["current_state"] = "exhausted"
@@ -873,6 +895,7 @@ func _make_wench(name, charm, service, stamina, assigned_tables, race = "human")
 		"service": service,
 		"stamina": stamina,
 		"max_stamina": stamina,
+		"house_drink_used": false,
 		"assigned_tables": assigned_tables,
 		"current_state": "serving",
 		"recovery_hours": 0,

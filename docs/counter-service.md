@@ -79,3 +79,12 @@ it must not determine payments or mutate the economic ledger.
 ## Preview
 
 ![Real Godot viewport with a staged demonstration order](screenshots/counter.png)
+
+## Staff stamina
+
+Before advancing the hour or while assigning arrivals, look for the orange exhaustion warning on each staff card. It reflects current assignments, so check again after adding tables. Reassign between hours or use House ale once per server each night. This consumes one cheap ale and restores up to two stamina immediately, without changing time, assignments or sales. Already exhausted staff must rest normally.
+
+## To-do: coin feedback
+
+- [ ] Give copper, silver and gold distinct metallic pickup and payout sounds; soften overlapping sounds on Collect all.
+- [ ] Animate incoming coins landing on the corresponding drawer stacks, with a short bounce. Reverse the motion for change and undo. Keep the ledger independent of animation timing.
