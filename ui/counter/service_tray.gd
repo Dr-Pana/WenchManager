@@ -47,4 +47,10 @@ func _draw() -> void:
 		draw_circle(pos, 11, metal)
 		draw_arc(pos, 8, 0, TAU, 24, metal.lightened(.4), 1)
 		draw_string(ThemeDB.fallback_font, pos + Vector2(-4, 5), str(value), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("493725"))
-		coin_x += 26
+		coin_x += coin_spacing()
+
+func coin_spacing() -> float:
+	return minf(26.0, (size.x-38)/maxi(1,coins.size()-1))
+
+func coin_center(index: int) -> Vector2:
+	return global_position + Vector2(16+coin_spacing()*index,size.y-17)

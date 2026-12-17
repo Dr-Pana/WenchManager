@@ -27,3 +27,6 @@ func _draw() -> void:
 		draw_arc(center,14,0,TAU,24,tint.darkened(.45),1)
 	draw_string(font,center+Vector2(-5,6-maxi(0,height-1)*2),str(value),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("32251c") if count else tint)
 	draw_string(font,Vector2(0,76),"%s · %d" % [NAMES[value],count],HORIZONTAL_ALIGNMENT_CENTER,size.x,13,tint)
+
+func stack_center() -> Vector2:
+	return global_position + Vector2(size.x/2,46 - 2*clampi(count-1,0,9))

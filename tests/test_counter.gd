@@ -163,6 +163,7 @@ func run() -> void:
 		check(sim.gold == sales, "Night sales match counter receipt ledger")
 	# Exercise real scene controls and layout, not just simulation calls.
 	var ui = load("res://CounterMain.tscn").instantiate()
+	ui.settings.path = "user://test-counter-settings.cfg"
 	root.add_child(ui)
 	await process_frame
 	ui.timer.stop()
@@ -201,6 +202,18 @@ func run() -> void:
 	ui.shelf_buttons[0].pressed.emit()
 	ui.shelf_buttons[0].pressed.emit()
 	ui.shelf_buttons[0].pressed.emit()
+	var before_cash: Dictionary = ui.sim.till.duplicate()
+	ui._add_coin(1)
+	ui._undo_coin()
+	ui._add_coin(2)
+	ui._add_coin(1)
+	ui._clear_tray()
+	check(ui.effects.flights.size() >= 6 and ui.change_coins.is_empty() and ui.sim.till == before_cash, "Rapid change and undo are visual until settlement")
+	ui.effects._process(.21)
+	check(ui.effects.flights[0].landed and ui.effects.clips[1].data != ui.effects.clips[2].data and ui.effects.clips[2].data != ui.effects.clips[5].data, "Coin impacts fire independently of settlement")
+	ui.effects._process(.6)
+	check(ui.effects.flights.is_empty() and ui.sim.receipts.is_empty(), "Effects finish without charging")
+	for i in 3: ui._add_product("cheap ale")
 	ui.coin_buttons[1].pressed.emit()
 	ui.serve_button.pressed.emit()
 	ui.timer.stop()
@@ -268,9 +281,21 @@ func run() -> void:
 	piece.pressed.emit()
 	check(ui.uncollected.size()==2 and ui._remaining(2)==13, "Same coin cannot be taken twice")
 	ui._take_all()
+	check(ui.effects.flights.size()==3 and ui.effects.flights.back().soft, "Collect all skips previously collected coins and softens the batch")
 	check(ui._remaining(2)==14 and ui._remaining(1)==17 and ui.order_controls.visible, "Collect all stages only remaining coins")
 	ui._start_night()
 	var w: Dictionary = ui.sim.wenches[0]
+	check(ui.effects.flights.is_empty(), "Restart cancels coin effects")
+	ui.settings.popup_centered()
+	ui.settings.sounds.value = 0
+	ui.settings.pace.select(2)
+	ui.settings.pace.item_selected.emit(2)
+	ui.settings.filtering.button_pressed = true
+	check(ui.timer.paused and ui.effects.volume == 0 and ui.floor_view.animation_rate == 1.5, "Settings pause service and apply speed and mute")
+	ui.settings.hide()
+	var saved := ConfigFile.new()
+	check(saved.load(ui.settings.path) == OK and saved.get_value("audio","effects")==0 and saved.get_value("play","pace")==2 and saved.get_value("display","sharp"), "Preferences persist")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ui.settings.path))
 	var drinks: int = ui.sim.stock.cheap_ale
 	var ale: Button = ui.staff_cards.Lysa.drink
 	ui.sim.give_house_drink("Lysa", ui.sim.night_serial)
