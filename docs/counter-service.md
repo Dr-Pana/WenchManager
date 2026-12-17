@@ -84,10 +84,10 @@ it must not determine payments or mutate the economic ledger.
 
 Before advancing the hour or while assigning arrivals, look for the orange exhaustion warning on each staff card. It reflects current assignments, so check again after adding tables. Reassign between hours or use House ale once per server each night. This consumes one cheap ale and restores up to two stamina immediately, without changing time, assignments or sales. Already exhausted staff must rest normally.
 
-## To-do: coin feedback
+## Implemented: coin feedback
 
-- [ ] Give copper, silver and gold distinct metallic pickup and payout sounds; soften overlapping sounds on Collect all.
-- [ ] Animate incoming coins landing on the corresponding drawer stacks, with a short bounce. Reverse the motion for change and undo. Keep the ledger independent of animation timing.
+- [x] Give copper, silver and gold distinct metallic pickup and payout sounds; soften overlapping sounds on Collect all.
+- [x] Animate incoming coins landing on the corresponding drawer stacks, with a short bounce. Reverse the motion for change and undo. Keep the ledger independent of animation timing.
 
 ## Staff specialties and tense tables
 
@@ -115,6 +115,8 @@ For a visual fixture run `godot --script tests/capture_counter.gd` with a displa
 
 Open Field guide (F1) for the icon legend, guest sprites and traits, staff rules and counter shortcuts. History opens earlier events separately. Both pause movement and automatic progression while open. Standalone windows start at the native 1440 × 960 resolution.
 
-## To-do: settings menu
+## Implemented: settings menu
 
-- [ ] Add in-game settings for window resolution, fullscreen/windowed mode (F11), pixel-art filtering, animation speed, and separate music and sound effects volumes. Save preferences between sessions.
+- [x] Add in-game settings for window resolution, fullscreen/windowed mode (F11), pixel-art filtering, animation speed, and separate music and sound effects volumes. Save preferences between sessions.
+
+Settings are saved in user://tavern.cfg. F11 toggles fullscreen outside dialogs. The Music bus is ready for future tracks; only coin effects currently produce sound. The drawer stays visible during payment. Movement speed affects walking and coin flights, not the simulation clock. Fast walks remains a separate shortcut.

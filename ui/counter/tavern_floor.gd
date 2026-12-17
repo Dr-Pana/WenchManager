@@ -109,6 +109,7 @@ signal arrived
 var actors := {}
 var visitors := {}
 var elapsed := 0.0
+var animation_rate := 1.0
 var fast := false
 var courier := ""
 var destination := 0
@@ -186,6 +187,7 @@ func finish_walk() -> void:
 	arrived.emit()
 
 func _process(delta: float) -> void:
+	delta *= animation_rate
 	elapsed += delta
 	if trip != "":
 		travel += delta

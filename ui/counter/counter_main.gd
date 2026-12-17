@@ -10,6 +10,10 @@ const SHORT_NAMES := ["Cheap ale", "Cheap wine", "Strong ale", "Mead", "Good win
 const INK := Color("f0e3cb")
 const GOLD := Color("ddb36b")
 const MUTED := Color("adaba2")
+var effects := preload("res://ui/counter/coin_effects.gd").new()
+var settings := preload("res://ui/counter/preferences.gd").new()
+var drawer: HBoxContainer
+var undo: Button
 var sim := Simulation.new()
 var floor_view: Control
 var staff_title: Label
@@ -60,11 +64,15 @@ var restart_dialog: ConfirmationDialog
 func _ready() -> void:
 	_build_theme()
 	_build_ui()
+	add_child(effects)
 	timer = Timer.new()
 	timer.one_shot = true
 	timer.wait_time = 0.5
 	timer.timeout.connect(_step)
 	add_child(timer)
+	add_child(settings)
+	settings.configure(self, floor_view, effects)
+	settings.visibility_changed.connect(func(): _pause_books(settings.visible))
 	sim.counter_service_enabled = true
 	_start_night()
 
@@ -147,6 +155,7 @@ func _build_ui() -> void:
 	branding.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(branding)
 	label(branding, "Behind the bar", 26, GOLD)
+	button(header, "Settings", func(): settings.popup_centered())
 	button(header, "Field guide  ·  F1", _show_guide)
 	header.add_theme_constant_override("separation", 18)
 	clock = label(header, "17:00", 24, GOLD)
@@ -257,19 +266,20 @@ func _build_ui() -> void:
 	order_controls.add_child(tray_art)
 	tray_label = label(order_controls, "Empty tray", 14)
 	tray_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label(order_controls, "2  ·  COUNT OUT CHANGE", 13, GOLD)
-	var coins := HBoxContainer.new()
-	order_controls.add_child(coins)
+	label(order_controls, "2  ·  COUNT OUT CHANGE FROM THE DRAWER ABOVE", 13, GOLD)
+	drawer = HBoxContainer.new()
+	counter.add_child(drawer)
+	counter.move_child(drawer, incoming.get_parent().get_index())
 	for denomination in [1, 2, 5]:
 		var coin := preload("res://ui/counter/coin_stack.gd").new()
 		coin.value = denomination
-		coins.add_child(coin)
+		drawer.add_child(coin)
 		coin.pressed.connect(_add_coin.bind(denomination))
 		coin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		coin.custom_minimum_size = Vector2(93, 84)
 		coin.add_theme_color_override("font_color", GOLD)
 		coin_buttons.append(coin)
-	button(coins, "Undo coin", _undo_coin)
+	undo = button(drawer, "Undo coin", _undo_coin)
 	change_label = label(order_controls, "Change tray: 0", 16)
 	feedback = label(order_controls, "", 14, Color("e6b778"))
 	feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -324,6 +334,7 @@ func _start_night() -> void:
 	reaction = ""
 	timer.stop()
 	floor_view.reset_people()
+	effects.reset()
 	history_lines.clear()
 	history.clear()
 	latest_text = ""
@@ -411,6 +422,7 @@ func _build_payment() -> void:
 
 func _pickup(piece: Button, value: int, id: String) -> void:
 	if id != order_id or not incoming.visible or piece.disabled or not uncollected.has(value): return
+	_collect_effect(piece,value,0)
 	piece.disabled = true
 	piece.modulate.a = .17
 	uncollected.erase(value)
@@ -419,8 +431,19 @@ func _pickup(piece: Button, value: int, id: String) -> void:
 
 func _take_all() -> void:
 	if not incoming.visible or uncollected.is_empty(): return
+	var batch := 0
+	for piece in payment_row.get_children():
+		if not piece.disabled:
+			_collect_effect(piece, int(piece.text), batch)
+			batch += 1
 	uncollected.clear()
 	_arrived()
+
+func _stack(value: int) -> Button:
+	return coin_buttons[[1,2,5].find(value)]
+
+func _collect_effect(piece: Button, value: int, batch: int) -> void:
+	effects.transfer(value, piece.get_global_rect().get_center(), _stack(value), -1, batch)
 
 func _record(text: String) -> void:
 	if text.is_empty(): return
@@ -485,6 +508,7 @@ func _tray_count() -> int:
 func _add_coin(value: int) -> void:
 	if sim.phase != Simulation.Phase.AWAITING_ORDER or floor_view.trip != "" or not uncollected.is_empty(): return
 	if _remaining(value) > 0 and _change_total() + value <= sim.pending_order["tender"]:
+		effects.transfer(value, _stack(value).stack_center(), tray_art, change_coins.size())
 		change_coins.append(value)
 	_refresh_tray()
 
@@ -497,12 +521,17 @@ func _change_total() -> int:
 	return total
 
 func _undo_coin() -> void:
-	if not change_coins.is_empty(): change_coins.pop_back()
+	if not change_coins.is_empty(): _return_coin(0)
 	_refresh_tray()
+
+func _return_coin(batch: int) -> void:
+	var start: Vector2 = tray_art.coin_center(change_coins.size()-1)
+	var value: int = change_coins.pop_back()
+	effects.transfer(value, start, _stack(value), -1, batch)
 
 func _clear_tray() -> void:
 	tray.clear()
-	change_coins.clear()
+	for i in change_coins.size(): _return_coin(i)
 	_refresh_tray()
 
 func _serve() -> void:
@@ -529,10 +558,11 @@ func _toggle_history() -> void:
 	history.scroll_to_line(maxi(0, history.get_line_count()-1))
 
 func _refresh_tray() -> void:
+	undo.disabled = change_coins.is_empty() or not order_controls.visible
 	for i in coin_buttons.size():
 		var value: int = [1,2,5][i]
 		coin_buttons[i].update_stack(_remaining(value))
-		coin_buttons[i].disabled = sim.pending_order.is_empty() or _remaining(value) <= 0 or _change_total() + value > sim.pending_order.tender
+		coin_buttons[i].disabled = not order_controls.visible or sim.pending_order.is_empty() or _remaining(value) <= 0 or _change_total() + value > sim.pending_order.tender
 	tray_art.items = tray
 	tray_art.coins = change_coins
 	tray_art.queue_redraw()
@@ -555,6 +585,8 @@ func _refresh() -> void:
 	next_button.text = "Open the doors  →" if sim.hour == 0 else "Next hour  →"
 	incoming.visible = active and not uncollected.is_empty()
 	order_controls.visible = active and not incoming.visible
+	drawer.visible = active
+	undo.disabled = not order_controls.visible
 	decision_title.visible = sim.has_pending_choices()
 	serve_button.visible = order_controls.visible
 	serve_button.disabled = not order_controls.visible
@@ -670,8 +702,9 @@ func _refresh() -> void:
 	_refresh_tray()
 
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or restart_dialog.visible or neighbor.visible or guide.visible or logbook.visible: return
-	if event.keycode == KEY_F1: _show_guide()
+	if not event is InputEventKey or not event.pressed or event.echo or restart_dialog.visible or neighbor.visible or guide.visible or logbook.visible or settings.visible: return
+	if event.keycode == KEY_F11: settings.toggle_fullscreen()
+	elif event.keycode == KEY_F1: _show_guide()
 	elif event.keycode >= KEY_1 and event.keycode <= KEY_5:
 		_add_product(PRODUCTS[event.keycode - KEY_1])
 	elif event.keycode == KEY_Q: _add_coin(1)
@@ -690,9 +723,7 @@ func _book(title_text: String) -> AcceptDialog:
 	book.ok_button_text = "Back to the tavern"
 	book.exclusive = true
 	add_child(book)
-	book.visibility_changed.connect(func():
-		timer.paused = book.visible
-		floor_view.set_process(not book.visible))
+	book.visibility_changed.connect(func(): _pause_books(book.visible))
 	return book
 
 func _show_guide() -> void:
@@ -763,3 +794,8 @@ Backspace undoes a coin. Enter serves the tray.
 Short change angers guests. They keep any extra.
 Going next door costs 1 stamina and adds 1 rowdiness to the
 server’s other tables.""")
+
+func _pause_books(open: bool) -> void:
+	timer.paused = open
+	floor_view.set_process(not open)
+	effects.set_process(not open)
