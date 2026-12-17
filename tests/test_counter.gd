@@ -34,6 +34,12 @@ func settle(sim: Simulation) -> Dictionary:
 			due -= value
 	return sim.submit_counter_order(o.id, {o.product: quantity}, coins, due != 0)
 
+func check_fit(ui, stage: String) -> void:
+	for frame in 4: await process_frame
+	var body: Control = ui.scroll.get_child(0)
+	print(stage, " body ", body.size, " available ", ui.scroll.size)
+	check(body.size.y <= ui.scroll.size.y, stage + " needs no page scrolling")
+
 func run() -> void:
 	var sim := fixture()
 	check(sim.phase == Simulation.Phase.AWAITING_ORDER and sim.hour_in_progress, "Order pauses the active hour")
@@ -172,12 +178,21 @@ func run() -> void:
 	check(ui.floor_view.waiting == "Brakka", "Server waits at counter")
 	ui.timer.stop()
 	await process_frame
+	await check_fit(ui, "Payment")
+	var old_order: String = ui.sim.pending_order.id
+	ui._show_guide()
+	await process_frame
+	check(ui.guide.visible and ui.timer.paused and not ui.floor_view.is_processing(), "Guide pauses play")
+	check(ui.guide.size.y < root.get_visible_rect().size.y, "Guide fits the viewport")
+	ui.guide.hide()
+	check(not ui.timer.paused and ui.floor_view.is_processing() and ui.sim.pending_order.id == old_order, "Resume the same order")
 	check(ui.incoming.visible and ui.serve_button.disabled, "Payment mat opens before service")
 	ui._add_product("cheap ale")
 	ui._add_coin(2)
 	check(ui.tray.is_empty() and ui.change_coins.is_empty(), "Shortcuts respect pickup")
 	ui.payment_row.get_child(0).pressed.emit()
 	check(ui.uncollected.is_empty() and ui.sim.gold == 0, "Pickup stages payment only")
+	await check_fit(ui, "Service")
 	check(ui.serve_button.get_global_rect().end.y <= root.get_visible_rect().size.y, "Serve action stays in fixed footer")
 	check(not ui.serve_button.disabled and ui.host_portrait.texture != null, "Pending order exposes server portrait and controls")
 	ui.shelf_buttons[0].pressed.emit()
@@ -216,6 +231,7 @@ func run() -> void:
 	ui.sim.phase = Simulation.Phase.AWAITING_ASSIGNMENT
 	ui._apply({})
 	ui._select_table(4)
+	await check_fit(ui, "Assignment")
 	check(ui.staff_cards.Lysa.detail.text.contains("65%") and ui.staff_cards.Brakka.detail.text.contains("25%"), "Officer assignment shows contextual odds")
 	check(ui.floor_view.visitors[incoming.visit_id].mood_at < 0, "Replacement group starts with no old reaction")
 	incoming.satisfaction = 3
@@ -262,6 +278,7 @@ func run() -> void:
 	w.stamina = 1
 	w.assigned_tables = [1]
 	ui._refresh()
+	await check_fit(ui, "Exhaustion warning")
 	check(ui.staff_cards.Lysa.detail.text.contains("Exhaustion risk"), "Warn on last stamina point")
 	ale.pressed.emit()
 	check(w.stamina == 3 and w.assigned_tables == [1] and ui.sim.stock.cheap_ale == drinks-1, "Drink restores stamina without losing assignment")
