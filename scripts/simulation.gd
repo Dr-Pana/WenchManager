@@ -190,6 +190,10 @@ func _resolve_table_service(table: Dictionary, supplied: int = -1, difference: i
 func calm_percent(table: Dictionary) -> int:
 	var w = _wench_for_table(table)
 	if table.is_unserved or w == null or w.current_state != "serving": return 0
+	return calm_preview(table, w)
+
+func calm_preview(table: Dictionary, w: Dictionary) -> int:
+	if w.current_state != "serving": return 0
 	var resistance := 15 if table.archetype == "occupation officer" else 0
 	return clampi(10 - resistance + 10 * w.charm + 5 * clampi(table.satisfaction, -4, 4), 10, 95)
 
@@ -741,6 +745,7 @@ func _process_table_leaving() -> Array:
 			var w = _wench_for_table(table)
 			if w != null:
 				w["tips_earned"] += tips
+				table["tip_paid"] = tips
 				logs.append("%s leaves, paying %d gold in tips to %s." % [table["label"], tips, w["name"]])
 			else:
 				logs.append("%s leaves without tips (no staff assigned)." % table["label"])

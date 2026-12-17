@@ -210,12 +210,25 @@ func run() -> void:
 	check(ui.floor_view.departures_pending(), "Door waits for outgoing guests")
 	ui.floor_view._process(2)
 	check(not ui.floor_view.departures_pending(), "Admissions resume after exit")
-	var incoming: Dictionary = ui.sim._make_table(2, "Table 2", "laborer", 3)
+	var incoming: Dictionary = ui.sim._make_table(2, "Table 2", "occupation officer", 3)
 	ui.sim.tables.append(incoming)
 	ui.sim.pending_table_assignments = [incoming]
 	ui.sim.phase = Simulation.Phase.AWAITING_ASSIGNMENT
 	ui._apply({})
 	ui._select_table(4)
+	check(ui.staff_cards.Lysa.detail.text.contains("65%") and ui.staff_cards.Brakka.detail.text.contains("25%"), "Officer assignment shows contextual odds")
+	check(ui.floor_view.visitors[incoming.visit_id].mood_at < 0, "Replacement group starts with no old reaction")
+	incoming.satisfaction = 3
+	incoming.rowdiness = 13.5
+	ui._refresh()
+	var party: Dictionary = ui.floor_view.visitors[incoming.visit_id]
+	check(party.happier and party.louder and party.mood == 3 and party.noise == 13.5, "Joy and danger can rise together")
+	var hover: String = ui.floor_view._get_tooltip(ui.floor_view.center_for(2))
+	check(hover.contains("+3") and hover.contains("13.5") and hover.contains("15 percentage"), "Hover shows both values and officer modifier")
+	await process_frame
+	incoming.rowdiness = 9.5
+	ui._refresh()
+	check(not party.louder and party.mood == 3, "Calming does not reduce happiness")
 	check(ui.selected_slot == 2 and ui.floor_view.assign_slot == 2, "Reused table stays locked to incoming group")
 	ui._start_night()
 	ui.sim = fixture()

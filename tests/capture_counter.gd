@@ -8,12 +8,13 @@ func capture() -> void:
 	root.add_child(ui)
 	await process_frame
 	ui.sim.start_new_night(12)
-	for slot in range(1, 5):
-		var table: Dictionary = ui.sim._make_table(slot, "Table %d" % slot, "laborer" if slot != 3 else "merchant", slot + 1)
+	var parties := ["laborer", "merchant", "noble", "veteran", "occupation officer", "laborer"]
+	for slot in range(1, 7):
+		var table: Dictionary = ui.sim._make_table(slot, "Table %d" % slot, parties[slot-1], mini(slot+1,6))
 		table["active_wench"] = ["Lysa", "Brakka", "Mimi"][(slot - 1) % 3]
 		table["is_unserved"] = false
-		table["satisfaction"] = slot
-		table["rowdiness"] = slot * 2.0
+		table["satisfaction"] = [-2,-1,0,3,1,2][slot-1]
+		table["rowdiness"] = [2.0,6.0,0.0,13.5,10.0,4.0][slot-1]
 		ui.sim.tables.append(table)
 	ui.sim._sync_assignments()
 	ui._apply(ui.sim._begin_table_processing())
@@ -27,7 +28,7 @@ func capture() -> void:
 	await process_frame
 	await process_frame
 	await RenderingServer.frame_post_draw
-	var target := "/tmp/wench-runtime/counter.png"
+	var target := ProjectSettings.globalize_path("user://counter.png")
 	root.get_texture().get_image().save_png(target)
 	print("Captured: ", target)
 	quit()

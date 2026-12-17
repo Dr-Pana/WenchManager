@@ -66,16 +66,21 @@ func _draw() -> void:
 			var server: String = table.get("active_wench", "")
 			if portraits.has(server):
 				draw_texture_rect(portraits[server], Rect2(c + Vector2(17, -27), Vector2(36, 48)), false)
-			word(c + Vector2(-49, 8), "%d guests" % table.group_size, Color("eee0c9"), 13)
-			word(c + Vector2(-49, 25), "%+d mood" % table["satisfaction"], Color("90b8a0") if table["satisfaction"] >= 0 else Color("ef997e"), 12)
-			var level := clampf(float(table["rowdiness"]) / 15.0, 0, 1)
-			draw_rect(Rect2(c + Vector2(-49, 32), Vector2(98, 4)), Color("121719"))
-			draw_rect(Rect2(c + Vector2(-49, 32), Vector2(98 * level, 4)), Color("dc8766") if level >= 0.66 else Color("91a99a"))
+			word(c + Vector2(-49, 7), str(table.group_size) + " seated", Color("eee0c9"), 12)
 		else:
 			word(c + Vector2(-26, 12), "EMPTY", MUTED, 12)
 
 	draw_people(true)
 	draw_staff()
+	for table in tables:
+		draw_status(table)
+	for group in visitors.values():
+		if group.exit >= 0 and group.get("tip", 0) > 0 and elapsed - group.exit < 1.0:
+			var point := center_for(group.slot) - Vector2(0, 32 * (elapsed - group.exit))
+			draw_circle(point, 9, Color("a26928"))
+			draw_circle(point, 7, GOLD)
+			word(point + Vector2(-5, 5), "✦", Color.WHITE)
+			word(point + Vector2(12, 5), "+%d" % group.tip, GOLD)
 	if assign_slot > 0:
 		var c := center_for(assign_slot)
 		var pulse := sin(elapsed * 5.0)
@@ -120,7 +125,7 @@ func reset_people() -> void:
 	waiting = ""
 	courier = ""
 
-func sync_people(roster: Array) -> void:
+func sync_people(roster: Array, history: Array = []) -> void:
 	for i in roster.size():
 		var w: Dictionary = roster[i]
 		var id: String = w.name
@@ -133,10 +138,25 @@ func sync_people(roster: Array) -> void:
 		var id: int = t.visit_id
 		present[id] = true
 		if not visitors.has(id):
-			visitors[id] = {"slot": t.id, "count": t.group_size, "start": elapsed, "exit": -1.0}
+			visitors[id] = {"slot": t.id, "count": t.group_size, "start": elapsed, "exit": -1.0,
+				"kind": t.archetype, "mood": t.satisfaction, "noise": t.rowdiness,
+				"mood_at": -2.0, "noise_at": -2.0}
+		var group: Dictionary = visitors[id]
+		if group.mood != t.satisfaction:
+			group.mood_at = elapsed
+			group.happier = t.satisfaction > group.mood
+			group.mood = t.satisfaction
+		if group.noise != t.rowdiness:
+			group.noise_at = elapsed
+			group.louder = t.rowdiness > group.noise
+			group.noise = t.rowdiness
 	for id in visitors:
 		if not present.has(id) and visitors[id].exit < 0:
 			visitors[id].exit = elapsed
+			for record in history:
+				if record.visit_id == id:
+					visitors[id].tip = record.get("tip_paid", 0)
+					break
 
 func post(slot: int) -> Vector2:
 	return Vector2(center_for(slot).x, size.y * (.565 if slot <= 3 else .636))
@@ -221,7 +241,7 @@ func draw_people(front: bool) -> void:
 			var corner := Vector2(22, chair.y)
 			var pos := Vector2(22,bar().y).lerp(corner,t/.27) if t < .27 else corner.lerp(chair,(t-.27)/.73)
 			var seed_index: int = id*7 + seat*5
-			Folk.paint(self,pos,Folk.look(seed_index,false),elapsed+seed_index,t<1,-1 if departing or (t==1 and seat%3==2) else 1,"")
+			Folk.paint(self,pos,Folk.guest(seed_index,group),elapsed+seed_index,t<1,-1 if departing or (t==1 and seat%3==2) else 1,"")
 
 func draw_staff() -> void:
 	for id in actors:
@@ -234,3 +254,59 @@ func draw_staff() -> void:
 			if trip in ["refund","neighbor"]: cargo = "refund"
 		Folk.paint(self,p,a.look,elapsed+a.index,a.get("moving",false),a.get("face",1),cargo)
 		word(p + Vector2(-16, -48), "Zzz" if a.rest else id, a.look.coat.lightened(.45), 12)
+
+func _get_tooltip(at_position: Vector2) -> String:
+	for t in tables:
+		if Rect2(center_for(t.id) - Vector2(82, 82), Vector2(164, 156)).has_point(at_position):
+			return "%s · %s\nSatisfaction %+d · Rowdiness %.1f / 15\nIntervene at 10 · Clear at 15\n%s" % [t.label, t.group, t.satisfaction, t.rowdiness, GameConfig.PARTY_TRAITS[t.archetype]]
+	return ""
+
+const MOODS := ["ef6954","f29b68","e8c88d","a6d78b","57deae"]
+const DARK := Color("241b1a")
+
+func face(at: Vector2, score: int) -> void:
+	var level := clampi(score, -2, 2)
+	var tint := Color(MOODS[level+2])
+	draw_set_transform(at.round(), 0, Vector2(2,2))
+	draw_rect(Rect2(-6,-5,12,10), DARK)
+	draw_rect(Rect2(-5,-6,10,12), DARK)
+	draw_rect(Rect2(-5,-4,10,8), tint)
+	draw_rect(Rect2(-4,-5,8,10), tint)
+	for side in [-1,1]:
+		draw_rect(Rect2(side*2-0.5,-2,1,2), DARK)
+		if level == -2: draw_rect(Rect2(side*3-0.5,-3,1,1), DARK)
+		if level == 2: draw_rect(Rect2(side*3-0.5,-1,1,1), DARK)
+	draw_rect(Rect2(-1.5,1.5+signi(level),3,1), DARK)
+	for side in [-1,1]:
+		draw_rect(Rect2(side*2-0.5,1.5,1,1), DARK)
+	if level == 2: draw_rect(Rect2(-1.5,1.5,3,1), DARK)
+	draw_set_transform(Vector2.ZERO)
+
+func draw_status(t: Dictionary) -> void:
+	var c := center_for(t.id).round()
+	var badge := c + Vector2(-4,-18)
+	var meter := c + Vector2(-47,62)
+	if t.id == assign_slot: badge += Vector2(-68,-8)
+	face(badge, t.satisfaction)
+	var heat: float = t.rowdiness
+	var tint := Color("77d7bb") if heat < 5 else Color("f2c15f") if heat < 10 else Color("ff7755")
+	draw_rect(Rect2(meter-Vector2(3,3),Vector2(100,14)), DARK)
+	for n in 15:
+		var cell := Rect2(meter+Vector2(n*6+int(n/5)*3,0),Vector2(5,8))
+		draw_rect(cell,Color("59463e"))
+		cell.size.x *= clampf(heat-n,0,1)
+		if cell.size.x > 0: draw_rect(cell,tint)
+	if heat >= 10:
+		word(meter+Vector2(100,10), "!!" if heat >= 13 else "!", tint, 16)
+	var group: Dictionary = visitors.get(t.visit_id,{})
+	if group.is_empty(): return
+	var age: float = elapsed - group.mood_at
+	if age < 1:
+		var offset := Vector2(0,-30*age) if group.happier else Vector2(3*sin(age*33),-20*age)
+		face(c + Vector2(-69,-15) + offset, 2 if group.happier else -2)
+	age = elapsed - group.noise_at
+	if age < 1:
+		var arrow := c + Vector2(69,20-26*age)
+		var dy := 6 if group.louder else -6
+		for y in [0,7]:
+			draw_polyline(PackedVector2Array([arrow+Vector2(-6,y+dy),arrow+Vector2(0,y),arrow+Vector2(6,y+dy)]),Color("ff8755") if group.louder else Color("73dac4"),3)
