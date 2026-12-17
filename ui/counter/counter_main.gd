@@ -36,6 +36,9 @@ var feedback: Label
 var table_detail: Label
 var prompt: Label
 var latest: RichTextLabel
+var guide: AcceptDialog
+var logbook: AcceptDialog
+var scroll: ScrollContainer
 var history: RichTextLabel
 var summary: Label
 var next_button: Button
@@ -95,7 +98,7 @@ func box(color: Color, radius: int = 12) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
 	style.set_corner_radius_all(radius)
-	style.set_content_margin_all(16)
+	style.set_content_margin_all(8)
 	return style
 
 func label(parent: Node, text: String, font_size: int = 16, color: Color = INK) -> Label:
@@ -120,7 +123,7 @@ func panel(parent: Node, color: Color = Color("202a2e")) -> VBoxContainer:
 	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(frame)
 	var contents := VBoxContainer.new()
-	contents.add_theme_constant_override("separation", 8)
+	contents.add_theme_constant_override("separation", 4)
 	frame.add_child(contents)
 	return contents
 
@@ -133,18 +136,19 @@ func _build_ui() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for edge in ["left", "top", "right", "bottom"]:
-		margin.add_theme_constant_override("margin_" + edge, 22)
+		margin.add_theme_constant_override("margin_" + edge, 10)
 	add_child(margin)
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 14)
+	root.add_theme_constant_override("separation", 6)
 	margin.add_child(root)
 	var header := HBoxContainer.new()
 	root.add_child(header)
 	var branding := VBoxContainer.new()
 	branding.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(branding)
-	label(branding, "WENCH MANAGER", 13, GOLD)
-	label(branding, "Behind the bar", 32)
+	label(branding, "Behind the bar", 26, GOLD)
+	button(header, "Field guide  ·  F1", _show_guide)
+	header.add_theme_constant_override("separation", 18)
 	clock = label(header, "17:00", 24, GOLD)
 	wallet = label(header, "   SALES  0", 22)
 	progress = ProgressBar.new()
@@ -153,7 +157,7 @@ func _build_ui() -> void:
 	progress.max_value = 8
 	root.add_child(progress)
 	# Scroll the main body while keeping the clock and primary controls reachable.
-	var scroll := ScrollContainer.new()
+	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	root.add_child(scroll)
@@ -164,7 +168,7 @@ func _build_ui() -> void:
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.3
-	left.add_theme_constant_override("separation", 12)
+	left.add_theme_constant_override("separation", 5)
 	body.add_child(left)
 	var room := panel(left, Color("332925"))
 	floor_view = preload("res://ui/counter/tavern_floor.gd").new()
@@ -185,7 +189,7 @@ func _build_ui() -> void:
 		portrait_button.icon = PORTRAITS[staff_name]
 		portrait_button.expand_icon = true
 		portrait_button.add_theme_constant_override("icon_max_width", 50)
-		portrait_button.custom_minimum_size.y = 74
+		portrait_button.custom_minimum_size.y = 58
 		var stamina := ProgressBar.new()
 		stamina.custom_minimum_size.y = 10
 		stamina.show_percentage = false
@@ -195,18 +199,20 @@ func _build_ui() -> void:
 		drink.add_theme_font_size_override("font_size", 14)
 		staff_cards[staff_name] = {"drink": drink, "button": portrait_button, "bar": stamina, "detail": detail}
 	var events := panel(left)
-	label(events, "LATEST EVENT", 12, GOLD)
+	var event_row := HBoxContainer.new()
+	events.add_child(event_row)
 	latest = RichTextLabel.new()
 	latest.bbcode_enabled = true
 	latest.custom_minimum_size.y = 48
-	events.add_child(latest)
-	var history_button := button(events, "Show earlier events", _toggle_history)
-	history_button.tooltip_text = "Recent descriptions from this night"
+	latest.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	event_row.add_child(latest)
+	button(event_row, "History", _toggle_history)
+	logbook = _book("Earlier events")
 	history = RichTextLabel.new()
 	history.bbcode_enabled = true
-	history.custom_minimum_size.y = 130
-	history.visible = false
-	events.add_child(history)
+	history.custom_minimum_size = Vector2(680,420)
+	logbook.add_child(history)
+	_build_guide()
 	var counter := panel(body, Color("2b3030"))
 	counter.get_parent().custom_minimum_size.x = 490
 	label(counter, "THE COUNTER", 13, GOLD)
@@ -228,7 +234,7 @@ func _build_ui() -> void:
 	incoming.add_child(payment_row)
 	button(incoming, "Collect all   ·   Space", _take_all)
 	order_controls = VBoxContainer.new()
-	order_controls.add_theme_constant_override("separation", 6)
+	order_controls.add_theme_constant_override("separation", 3)
 	counter.add_child(order_controls)
 	label(order_controls, "1  ·  FILL THE TRAY", 13, GOLD)
 	var shelves := HBoxContainer.new()
@@ -272,7 +278,7 @@ func _build_ui() -> void:
 	serve_button = button(actions, "Serve & settle  ↵", _serve)
 	serve_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	clear_button = button(actions, "Clear tray", _clear_tray)
-	skip_button = button(order_controls, "Cannot serve · return payment", _skip)
+	skip_button = button(actions, "Cannot serve · return payment", _skip)
 	skip_button.tooltip_text = "No sale; no stock used. The table receives the normal shortage penalty."
 	decision_title = label(counter, "TABLE DECISIONS", 13, GOLD)
 	choices = VBoxContainer.new()
@@ -319,6 +325,7 @@ func _start_night() -> void:
 	timer.stop()
 	floor_view.reset_people()
 	history_lines.clear()
+	history.clear()
 	latest_text = ""
 	tray.clear()
 	change_coins.clear()
@@ -518,7 +525,8 @@ func _skip() -> void:
 		_apply(sim.submit_counter_order(order_id, {}, [], true))
 
 func _toggle_history() -> void:
-	history.visible = not history.visible
+	logbook.popup_centered()
+	history.scroll_to_line(maxi(0, history.get_line_count()-1))
 
 func _refresh_tray() -> void:
 	for i in coin_buttons.size():
@@ -662,8 +670,9 @@ func _refresh() -> void:
 	_refresh_tray()
 
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or restart_dialog.visible or neighbor.visible: return
-	if event.keycode >= KEY_1 and event.keycode <= KEY_5:
+	if not event is InputEventKey or not event.pressed or event.echo or restart_dialog.visible or neighbor.visible or guide.visible or logbook.visible: return
+	if event.keycode == KEY_F1: _show_guide()
+	elif event.keycode >= KEY_1 and event.keycode <= KEY_5:
 		_add_product(PRODUCTS[event.keycode - KEY_1])
 	elif event.keycode == KEY_Q: _add_coin(1)
 	elif event.keycode == KEY_W: _add_coin(2)
@@ -674,3 +683,83 @@ func _input(event: InputEvent) -> void:
 	elif event.keycode == KEY_SPACE and sim.phase == Simulation.Phase.BETWEEN_HOURS: _next_hour()
 	else: return
 	get_viewport().set_input_as_handled()
+
+func _book(title_text: String) -> AcceptDialog:
+	var book := AcceptDialog.new()
+	book.title = title_text
+	book.ok_button_text = "Back to the tavern"
+	book.exclusive = true
+	add_child(book)
+	book.visibility_changed.connect(func():
+		timer.paused = book.visible
+		floor_view.set_process(not book.visible))
+	return book
+
+func _show_guide() -> void:
+	guide.popup_centered()
+
+func _build_guide() -> void:
+	guide = _book("Tavern field guide")
+	var pages := TabContainer.new()
+	pages.custom_minimum_size = Vector2(720,440)
+	guide.add_child(pages)
+	var floor_page := panel(pages)
+	floor_page.get_parent().name = "Reading the room"
+	label(floor_page, "SATISFACTION    ·    Better moods earn better tips", 17, GOLD)
+	var samples := Control.new()
+	samples.custom_minimum_size.y = 42
+	floor_page.add_child(samples)
+	samples.draw.connect(func():
+		for i in 5:
+			floor_view.paint_face(samples, Vector2(68+i*140,21), i-2))
+	var captions := HBoxContainer.new()
+	floor_page.add_child(captions)
+	for caption in ["Angry", "Unhappy", "Neutral", "Happy", "Delighted"]:
+		var item := label(captions, caption, 15)
+		item.custom_minimum_size.x = 136
+		item.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label(floor_page, "ROWDINESS    ·    A happy table can still start a fight", 17, GOLD)
+	var bars := Control.new()
+	bars.custom_minimum_size.y = 32
+	floor_page.add_child(bars)
+	bars.draw.connect(func():
+		for i in 4:
+			floor_view.paint_meter(bars, Vector2(12+i*172,12), [3,7,10,13][i]))
+	label(floor_page, "   Calm                        Getting loud             ! Intervene               !! Near a fight", 15)
+	label(floor_page, """
+Each segment is one point. At 10 you can intervene during service.
+At 15 the party is removed and tips are lost. Hover a table for exact values.
+
+Rising face: mood improved. Shaking face: mood fell.
+Orange arrows: louder. Teal arrows: quieter. A gold coin marks a tip.
+The portrait shows the server. A flashing gold border marks a new party.""", 16)
+	var guests := panel(pages)
+	guests.get_parent().name = "Guests"
+	label(guests, "WHO IS AT THE TABLE?", 17, GOLD)
+	for kind in GameConfig.PARTY_TRAITS:
+		var row := HBoxContainer.new()
+		guests.add_child(row)
+		var figure := Control.new()
+		figure.custom_minimum_size = Vector2(50,60)
+		row.add_child(figure)
+		var look: Dictionary = floor_view.Folk.guest(2, {"kind":kind,"mood":0,"noise":0})
+		figure.draw.connect(func(): floor_view.Folk.paint(figure,Vector2(24,51),look,0,false,1,""))
+		label(row, kind.capitalize()+"  ·  "+GameConfig.ARCHETYPE_LIQUOR[kind]+"\n"+GameConfig.PARTY_TRAITS[kind])
+	var service := panel(pages)
+	service.get_parent().name = "Staff and coins"
+	label(service, "ASSIGNING STAFF", 17, GOLD)
+	label(service, """The bar under each portrait shows stamina. Each table costs 1 per hour.
+Idle staff recover 2. Exhausted staff rest for one hour.
+A house ale restores up to 2 stamina once per server per night.
+
+Talk down shows the chance to calm this party at its current mood.
+Charm helps persuasion. Service helps with refills and spills.
+Hover a portrait to compare stats.""")
+	label(service, "AT THE COUNTER", 17, GOLD)
+	label(service, """Take the payment (Space), then choose drinks (1–5).
+Count out change: copper = 1 (Q), silver = 2 (W), gold = 5 (E).
+Backspace undoes a coin. Enter serves the tray.
+
+Short change angers guests. They keep any extra.
+Going next door costs 1 stamina and adds 1 rowdiness to the
+server’s other tables.""")

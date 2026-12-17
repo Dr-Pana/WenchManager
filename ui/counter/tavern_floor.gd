@@ -264,49 +264,51 @@ func _get_tooltip(at_position: Vector2) -> String:
 const MOODS := ["ef6954","f29b68","e8c88d","a6d78b","57deae"]
 const DARK := Color("241b1a")
 
-func face(at: Vector2, score: int) -> void:
+func paint_face(canvas: Control, at: Vector2, score: int) -> void:
 	var level := clampi(score, -2, 2)
 	var tint := Color(MOODS[level+2])
-	draw_set_transform(at.round(), 0, Vector2(2,2))
-	draw_rect(Rect2(-6,-5,12,10), DARK)
-	draw_rect(Rect2(-5,-6,10,12), DARK)
-	draw_rect(Rect2(-5,-4,10,8), tint)
-	draw_rect(Rect2(-4,-5,8,10), tint)
+	canvas.draw_set_transform(at.round(), 0, Vector2(2,2))
+	canvas.draw_rect(Rect2(-6,-5,12,10), DARK)
+	canvas.draw_rect(Rect2(-5,-6,10,12), DARK)
+	canvas.draw_rect(Rect2(-5,-4,10,8), tint)
+	canvas.draw_rect(Rect2(-4,-5,8,10), tint)
 	for side in [-1,1]:
-		draw_rect(Rect2(side*2-0.5,-2,1,2), DARK)
-		if level == -2: draw_rect(Rect2(side*3-0.5,-3,1,1), DARK)
-		if level == 2: draw_rect(Rect2(side*3-0.5,-1,1,1), DARK)
-	draw_rect(Rect2(-1.5,1.5+signi(level),3,1), DARK)
+		canvas.draw_rect(Rect2(side*2-0.5,-2,1,2), DARK)
+		if level == -2: canvas.draw_rect(Rect2(side*3-0.5,-3,1,1), DARK)
+		if level == 2: canvas.draw_rect(Rect2(side*3-0.5,-1,1,1), DARK)
+	canvas.draw_rect(Rect2(-1.5,1.5+signi(level),3,1), DARK)
 	for side in [-1,1]:
-		draw_rect(Rect2(side*2-0.5,1.5,1,1), DARK)
-	if level == 2: draw_rect(Rect2(-1.5,1.5,3,1), DARK)
-	draw_set_transform(Vector2.ZERO)
+		canvas.draw_rect(Rect2(side*2-0.5,1.5,1,1), DARK)
+	if level == 2: canvas.draw_rect(Rect2(-1.5,1.5,3,1), DARK)
+	canvas.draw_set_transform(Vector2.ZERO)
 
 func draw_status(t: Dictionary) -> void:
 	var c := center_for(t.id).round()
 	var badge := c + Vector2(-4,-18)
 	var meter := c + Vector2(-47,62)
 	if t.id == assign_slot: badge += Vector2(-68,-8)
-	face(badge, t.satisfaction)
-	var heat: float = t.rowdiness
-	var tint := Color("77d7bb") if heat < 5 else Color("f2c15f") if heat < 10 else Color("ff7755")
-	draw_rect(Rect2(meter-Vector2(3,3),Vector2(100,14)), DARK)
-	for n in 15:
-		var cell := Rect2(meter+Vector2(n*6+int(n/5)*3,0),Vector2(5,8))
-		draw_rect(cell,Color("59463e"))
-		cell.size.x *= clampf(heat-n,0,1)
-		if cell.size.x > 0: draw_rect(cell,tint)
-	if heat >= 10:
-		word(meter+Vector2(100,10), "!!" if heat >= 13 else "!", tint, 16)
+	paint_face(self, badge, t.satisfaction)
+	paint_meter(self, meter, t.rowdiness)
 	var group: Dictionary = visitors.get(t.visit_id,{})
 	if group.is_empty(): return
 	var age: float = elapsed - group.mood_at
 	if age < 1:
 		var offset := Vector2(0,-30*age) if group.happier else Vector2(3*sin(age*33),-20*age)
-		face(c + Vector2(-69,-15) + offset, 2 if group.happier else -2)
+		paint_face(self, c + Vector2(-69,-15) + offset, 2 if group.happier else -2)
 	age = elapsed - group.noise_at
 	if age < 1:
 		var arrow := c + Vector2(69,20-26*age)
 		var dy := 6 if group.louder else -6
 		for y in [0,7]:
 			draw_polyline(PackedVector2Array([arrow+Vector2(-6,y+dy),arrow+Vector2(0,y),arrow+Vector2(6,y+dy)]),Color("ff8755") if group.louder else Color("73dac4"),3)
+
+func paint_meter(canvas: Control, meter: Vector2, heat: float) -> void:
+	var tint := Color("77d7bb") if heat < 5 else Color("f2c15f") if heat < 10 else Color("ff7755")
+	canvas.draw_rect(Rect2(meter-Vector2(3,3),Vector2(100,14)), DARK)
+	for n in 15:
+		var cell := Rect2(meter+Vector2(n*6+int(n/5)*3,0),Vector2(5,8))
+		canvas.draw_rect(cell,Color("59463e"))
+		cell.size.x *= clampf(heat-n,0,1)
+		if cell.size.x > 0: canvas.draw_rect(cell,tint)
+	if heat >= 10:
+		canvas.draw_string(font, meter+Vector2(100,10), "!!" if heat >= 13 else "!", HORIZONTAL_ALIGNMENT_LEFT,-1,16,tint)
