@@ -348,7 +348,7 @@ func _apply(result: Dictionary) -> void:
 			for i in sim.pending_order.payment[value]: uncollected.append(value)
 		_build_payment()
 		floor_view.tables = sim.tables
-		floor_view.sync_people(sim.wenches)
+		floor_view.sync_people(sim.wenches, sim.visit_history)
 		floor_view.walk(sim.pending_order.server, sim.pending_order.slot, "collect")
 		selected_slot = sim.pending_order["slot"]
 		tray.clear()
@@ -562,7 +562,7 @@ func _refresh() -> void:
 		table_detail.text += "\nEvent chance %.0f%% · Intervention at 10 · Cleared at 15" % (selected.event_chance*100)
 	table_detail.tooltip_text = "" if selected.is_empty() else GameConfig.PARTY_TRAITS[selected.archetype]
 	floor_view.tables = sim.tables
-	floor_view.sync_people(sim.wenches)
+	floor_view.sync_people(sim.wenches, sim.visit_history)
 	floor_view.selected_slot = selected_slot
 	floor_view.attention_slot = sim.pending_order.get("slot", -1)
 	if sim.has_pending_table_assignment(): floor_view.attention_slot = sim.pending_table_assignments[0]["id"]
@@ -587,7 +587,12 @@ func _refresh() -> void:
 		if w.house_drink_used: drink.text = "Ale used"
 		elif sim.stock.cheap_ale == 0: drink.text = "Out of ale"
 		elif w.stamina == w.max_stamina: drink.text = "Full stamina"
-		var risk: bool = w.current_state == "serving" and sim.phase in [Simulation.Phase.BETWEEN_HOURS, Simulation.Phase.AWAITING_ASSIGNMENT] and sim.workload_drain(w.assigned_tables.size()) >= w.stamina
+		var assigning: bool = sim.has_pending_table_assignment() and w.current_state == "serving"
+		if assigning:
+			var odds := sim.calm_preview(sim.pending_table_assignments[0], w)
+			card.detail.text = "%d / %d stamina · %d tables\nTalk down: %d%%" % [w.stamina, w.max_stamina, w.assigned_tables.size(), odds]
+			card.button.tooltip_text += "\nTalk down this party at current mood: %d%%" % odds
+		var risk: bool = w.current_state == "serving" and sim.phase in [Simulation.Phase.BETWEEN_HOURS, Simulation.Phase.AWAITING_ASSIGNMENT] and sim.workload_drain(w.assigned_tables.size() + int(assigning)) >= w.stamina
 		card.detail.add_theme_color_override("font_color", Color("ffac82") if risk else MUTED)
 		if risk: card.detail.text += "\nExhaustion risk"
 		card["button"].disabled = w["current_state"] != "serving" or not (sim.has_pending_table_assignment() or sim.phase == Simulation.Phase.BETWEEN_HOURS and not selected.is_empty())

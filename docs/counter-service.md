@@ -106,3 +106,9 @@ The assignment ticket and selected table tooltip explain each party's trait. Ori
 | Veterans | Strong ale | +0.5 rowdiness per service hour above the normal rate. |
 | Nobles | Mead | An incomplete staffed order costs 1 extra satisfaction. |
 | Occupation officers | Good wine | Talk them down takes a 15 percentage point penalty before clamping. |
+
+## Reading the floor
+
+Faces show satisfaction (−2 or lower, −1, 0, +1, +2 or higher). The separate 15-segment meter shows rowdiness. One warning mark appears at 10, two at 13; removal still occurs at 15 during service. Hover for the underlying values and trait. Watch for a rising or shaking face, up/down chevrons for noise and a coin on tipped departures. Assignment cards preview Talk down at the party's current satisfaction, not a general success rating.
+
+For a visual fixture run `godot --script tests/capture_counter.gd` with a display. It prints the path to counter.png. Table 4 should look delighted and dangerous at the same time. Preserve both numeric values independently for future narrative events.

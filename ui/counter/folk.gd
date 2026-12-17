@@ -11,6 +11,18 @@ static func look(index: int, staff: bool) -> Dictionary:
 		"hair": Color(HAIR[index % 6]), "skin": Color(SKIN[int(index / 2) % 5]),
 		"style": index % 3, "staff": staff}
 
+const LIVERY := {"laborer":"a87449", "merchant":"239d98", "noble":"974494",
+	"veteran":"7a8951", "occupation officer":"365492"}
+
+static func guest(index: int, group: Dictionary) -> Dictionary:
+	var style := look(index, false)
+	style.coat = Color(LIVERY[group.kind])
+	style.kind = group.kind
+	style.mood = group.mood
+	style.noise = group.noise
+	style.style = 0 if index % 2 == 0 else 2
+	return style
+
 static func paint(canvas: Control, pos: Vector2, appearance: Dictionary, clock: float, moving: bool, facing: int, cargo: String) -> void:
 	var coat: Color = appearance.coat
 	var hair: Color = appearance.hair
@@ -18,6 +30,11 @@ static func paint(canvas: Control, pos: Vector2, appearance: Dictionary, clock: 
 	var staff: bool = appearance.staff
 	var stride := sin(clock * 18.0) if moving else 0.0
 	var bob := absf(stride) * 1.6 if moving else sin(clock * 2.6) * 0.55
+	if not moving and not staff:
+		var noise: float = appearance.noise
+		if noise >= 5: pos.x += sin(clock * 4) * minf(noise / 3, 4)
+		if noise >= 10: bob += maxf(0, sin(clock * 5)) * 5
+		if appearance.mood < 0: pos.x += sin(clock * 19) * 2 if sin(clock * 2) > .6 else 0
 	var scale := 2.6 if staff else 2.1
 	canvas.draw_set_transform(pos, 0, Vector2(15, 4))
 	canvas.draw_circle(Vector2.ZERO, 1, Color("120e1688"))
@@ -46,10 +63,37 @@ static func paint(canvas: Control, pos: Vector2, appearance: Dictionary, clock: 
 			canvas.draw_rect(Rect2(-5,-16,10,1), coat)
 			canvas.draw_rect(Rect2(-3,-18,6,2), coat.darkened(.15))
 		2: canvas.draw_rect(Rect2(-5,-15,2,7), hair)
-	if not staff and not moving and sin(clock * 1.9) > .66:
-		canvas.draw_rect(Rect2(4,-12,3,4), Color("dda756"))
-		canvas.draw_rect(Rect2(4,-12,3,1), Color("fff0ca"))
-	canvas.draw_rect(Rect2(3,-8,2,2), skin)
+	var hand := -8.0
+	if not staff:
+		match appearance.kind:
+			"laborer":
+				canvas.draw_rect(Rect2(-5,-9,2,2),Color("e0c591"))
+				canvas.draw_rect(Rect2(-5,-7,2,3),skin)
+			"merchant":
+				canvas.draw_rect(Rect2(-6,-16,12,1),coat)
+				canvas.draw_rect(Rect2(-4,-19,8,3),coat)
+				canvas.draw_rect(Rect2(-4,-17,8,1),Color("ffc45a"))
+			"noble":
+				canvas.draw_rect(Rect2(-5,-11,9,2),Color("ffe3ce"))
+				canvas.draw_rect(Rect2(-5,-18,9,2),coat)
+				canvas.draw_rect(Rect2(-5,-21,2,4),Color("ffcf79"))
+			"veteran":
+				canvas.draw_rect(Rect2(-4,-17,9,2),coat)
+				canvas.draw_rect(Rect2(-3,-19,6,2),coat)
+				for i in 5: canvas.draw_rect(Rect2(i-2,i-10,2,1),Color("543a2c"))
+			"occupation officer":
+				canvas.draw_rect(Rect2(-4,-19,8,3),coat)
+				canvas.draw_rect(Rect2(-4,-16,10,1),OUT)
+				canvas.draw_rect(Rect2(-4,-18,8,1),Color("efb955"))
+				canvas.draw_rect(Rect2(-5,-10,3,2),Color("efb955"))
+		if not moving:
+			if appearance.mood > 0:
+				hand -= maxf(0,sin(clock*2.2)) * (7 if appearance.mood >= 2 else 4)
+				canvas.draw_rect(Rect2(4,hand-3,3,4), Color("dda756"))
+				canvas.draw_rect(Rect2(4,hand-3,3,1), Color("fff0ca"))
+			elif appearance.mood <= -2 or appearance.noise >= 10:
+				hand += sin(clock*10)*3
+	canvas.draw_rect(Rect2(3,hand,2,2), skin)
 	if cargo == "ticket":
 		canvas.draw_rect(Rect2(4,-12,4,5), Color("ffebbf"))
 		canvas.draw_rect(Rect2(5,-11,2,1), Color("99643e"))
